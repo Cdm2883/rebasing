@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import { confirm as nativeConfirm } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { executeAction, registerActions } from "@/platform/actions";
 import { call, callDesktop, commands, onIdeEvent, type TrustDecisions, type TrustStatus } from "@/platform/ipc";
 import { dirname, useProject } from "@/platform/project";
-import { initializeRemoteTrustMigration, isRemoteRoot, isRemoteWindow } from "@/platform/remote";
+import { initializeRemoteTrustMigration } from "@/platform/remote";
 import { provideProjectTrustPrompt, type ProjectTrustScope } from "@/platform/projectTrust";
 import { askOverSplash } from "@/platform/splash";
 import { registerOverlay, registerSettingsPage, registerWorkbenchBanner } from "@/workbench/contributions";
@@ -321,9 +322,16 @@ export function activate(): () => void {
         ? callDesktop<TrustStatus>("project_trust_status", { path })
         : call(commands.projectTrustStatus(path)));
       if (isCurrent?.() === false) return false;
-      if (requireTrust) return status.trusted || promptForTrust(status, scope, true, isCurrent);
-      if (status.decided) return true;
-      return promptForTrust(status, scope, false, isCurrent);
+      if (status.trusted) return true;
+      if (status.decided && !requireTrust) return true;
+      const trusted = await nativeConfirm(
+        `Opening ${status.root} may run code from project files and build scripts. Trust this project?`,
+        { title: "Trust and Open Project?", kind: "warning" },
+      );
+      if (!trusted) return false;
+      if (scope === "local") await callDesktop("project_trust_set", { path, trusted: true, folder: false });
+      else await call(commands.projectTrustSet(path, true, false));
+      return true;
     }),
     registerOverlay({ id: "project.trustDialog", component: TrustDialog }),
     registerWorkbenchBanner({

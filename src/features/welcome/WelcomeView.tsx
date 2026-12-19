@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { executeAction } from "@/platform/actions";
 import { useT, useTx } from "@/platform/i18n";
 import { isTauri } from "@/platform/ipc";
-import { openProject, useProject } from "@/platform/project";
+import { useProject } from "@/platform/project";
 import { useRemoteProgress } from "@/platform/remote";
 import { remoteStageLabel as stageLabel } from "@/platform/remote";
 import { Icon, IconButton, Menu, ProgressBar, Spinner, type MenuItem, Button, T } from "@/ui";
@@ -90,15 +90,13 @@ function useFolderDrop(): boolean {
     let disposed = false;
     void import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
       getCurrentWebview()
-        .onDragDropEvent(async (event) => {
+        .onDragDropEvent((event) => {
           const p = event.payload;
           if (p.type === "enter" || p.type === "over") return setOver(true);
           setOver(false);
           const { project, lightEdit } = useProject.getState();
-          if (p.type === "drop" && p.paths.length && !project && !lightEdit) {
-            const ran = await executeAction("file.openPaths", p.paths.map(ipcPath));
-            if (!ran) await openProject(ipcPath(p.paths[0]!));
-          }
+          if (p.type === "drop" && p.paths.length && !project && !lightEdit)
+            void executeAction("file.openPaths", p.paths.map(ipcPath));
         })
         .then((u) => {
           if (disposed) u();

@@ -7,8 +7,7 @@
 import { executeAction } from "@/platform/actions";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { isDraggingOut } from "@/platform/dragOut";
-import { confirmLeaveProject, openProject, useProject } from "@/platform/project";
-import { confirmProjectTrust } from "@/platform/projectTrust";
+import { useProject } from "@/platform/project";
 import { isRemoteWindow } from "@/platform/remote";
 import { nativeDropPoint } from "@/platform/nativeDrop";
 import { ipcPath } from "@/platform/paths";
@@ -56,13 +55,7 @@ export async function openDropped(paths: readonly string[], deps: FileDropDeps):
 const defaultDeps: FileDropDeps = {
   isDir: (path) => call(commands.fsReadDir(path)).then(() => true),
   openFile: (path, focus) => editorService().openFile(path, { focus }),
-  openProject: async (path) => {
-    const ran = await executeAction("file.openProjectPath", path);
-    if (ran) return;
-    await confirmProjectTrust(path, "local");
-    if (!(await confirmLeaveProject())) return;
-    await openProject(path);
-  },
+  openProject: async (path) => void (await executeAction("file.openProjectPath", path)),
 };
 
 /** Handles one drop; null when it is left to another handler (no local project or LightEdit: the Welcome screen). */

@@ -1,5 +1,5 @@
 import { showBackgroundTasks } from "./StatusBar";
-import { executeAction, registerActions } from "@/platform/actions";
+import { executeAction, registerActions, getAction } from "@/platform/actions";
 import { call, commands, isCancelled, isTauri } from "@/platform/ipc";
 import { projectLocation } from "@/platform/remote";
 import { confirmProjectTrust } from "@/platform/projectTrust";
@@ -29,10 +29,11 @@ export async function openProjectDialog() {
   const picked = await open({ directory: true, multiple: false, title: "Open Folder", defaultPath });
   const path = Array.isArray(picked) ? picked[0] : picked;
   if (!path) return;
-  const ran = await executeAction("file.openProjectPath", path);
-  if (ran) return;
-  // The shell action can be unavailable during the first welcome-frame activation. Keep the
-  // picker usable during that short window instead of silently dropping the selected folder.
+  // The app feature applies "Open project in" (new / this window / ask).
+  if (getAction("file.openProjectPath")) {
+    await executeAction("file.openProjectPath", path);
+    return;
+  }
   try {
     await confirmProjectTrust(path, "local");
     if (!(await confirmLeaveProject())) return;
