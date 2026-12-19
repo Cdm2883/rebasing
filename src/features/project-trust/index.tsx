@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { confirm as nativeConfirm } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { executeAction, registerActions } from "@/platform/actions";
 import { call, callDesktop, commands, onIdeEvent, type TrustDecisions, type TrustStatus } from "@/platform/ipc";
@@ -39,6 +38,9 @@ function PathLine({ path }: { path: string }) {
 
 function TrustDialog() {
   const { path, folder, requireTrust } = usePrompt();
+  useEffect(() => {
+    console.info("[project-trust] dialog", { open: !!path, path, folder, requireTrust });
+  }, [path, folder, requireTrust]);
   return (
     <Dialog
       open={!!path}
@@ -322,16 +324,9 @@ export function activate(): () => void {
         ? callDesktop<TrustStatus>("project_trust_status", { path })
         : call(commands.projectTrustStatus(path)));
       if (isCurrent?.() === false) return false;
-      if (status.trusted) return true;
-      if (status.decided && !requireTrust) return true;
-      const trusted = await nativeConfirm(
-        `Opening ${status.root} may run code from project files and build scripts. Trust this project?`,
-        { title: "Trust and Open Project?", kind: "warning" },
-      );
-      if (!trusted) return false;
-      if (scope === "local") await callDesktop("project_trust_set", { path, trusted: true, folder: false });
-      else await call(commands.projectTrustSet(path, true, false));
-      return true;
+      if (requireTrust) return promptForTrust(status, scope, true, isCurrent);
+      if (status.decided) return true;
+      return promptForTrust(status, scope, false, isCurrent);
     }),
     registerOverlay({ id: "project.trustDialog", component: TrustDialog }),
     registerWorkbenchBanner({

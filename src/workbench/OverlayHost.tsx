@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { ContextMenuHost, TooltipHost } from "@/ui";
 import { useContributions } from "./contributions";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -8,6 +9,9 @@ import { Balloons } from "./Notifications";
 /** Everything floating above the workbench: feature overlays, menus, tooltips, balloons. */
 export function OverlayHost({ showBalloons = true }: { showBalloons?: boolean }) {
   const overlays = useContributions((s) => s.overlays);
+  useEffect(() => {
+    console.info("[workbench] overlays", [...overlays.keys()]);
+  }, [overlays]);
   return (
     <>
       {[...overlays.values()].map(({ id, component: C }) => (
