@@ -623,9 +623,9 @@ fn config_endpoints<R: tauri::Runtime>(app: &AppHandle<R>) -> Vec<String> {
 }
 
 /// The Stable channel's GitHub manifest, `plugins.updater.endpoints` of a stable build.
-const STABLE_ENDPOINT: &str = "https://github.com/Cdm2883/openidea/releases/download/rebasing-latest/latest.json";
+const STABLE_ENDPOINT: &str = "https://github.com/Cdm2883/rebasing/releases/download/rebasing-latest/latest.json";
 /// The Nightly channel's manifest, which `scripts/nightly-prepare.ts` writes into a nightly build.
-const NIGHTLY_ENDPOINT: &str = "https://github.com/l0ng-ai/openidea/releases/download/nightly/latest.json";
+const NIGHTLY_ENDPOINT: &str = "https://github.com/Cdm2883/rebasing/releases/download/nightly/latest.json";
 
 /// The endpoints tried in order. The build's configured endpoint serves its own channel and
 /// the other channel's manifest is the official one. Stable tries `source` first and the other
