@@ -50,7 +50,7 @@ fn unpack(bytes: &[u8], staging: &Path, exe: &Path) -> IdeResult<Vec<(PathBuf, P
         let mut entry = archive.by_index(index).map_err(invalid)?;
         let name = entry.name().map_err(invalid)?;
         let target = match name.as_ref() {
-            "openidea.exe" => {
+            "rebasing.exe" => {
                 has_exe = true;
                 exe.to_path_buf()
             }
@@ -67,7 +67,7 @@ fn unpack(bytes: &[u8], staging: &Path, exe: &Path) -> IdeResult<Vec<(PathBuf, P
         files.push((source, target));
     }
     if !has_exe {
-        return Err(IdeError::invalid("portable update is missing openidea.exe"));
+        return Err(IdeError::invalid("portable update is missing rebasing.exe"));
     }
     Ok(files)
 }

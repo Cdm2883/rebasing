@@ -17,10 +17,9 @@ pub const LOG_ENV: &str = "OPENIDEA_LOG_DIR";
 /// A portable install's settings file, next to the executable: `NAME=value` lines setting the
 /// variables above (and only those), so the install needs no environment. A variable already set
 /// in the environment wins; a relative value is taken from the file's folder.
-pub const PROPERTIES_FILE: &str = "openidea.properties";
+pub const PROPERTIES_FILE: &str = "rebasing.properties";
 
-/// The folder `openidea.properties` is read from: the executable's, the AppImage file's when run
-/// from one, the folder holding the `.app` bundle on macOS.
+/// A portable install's `rebasing.properties` is read from the executable folder, AppImage, or app bundle.
 fn install_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     // `APPIMAGE` is inherited by everything started from inside one; only trust it for the

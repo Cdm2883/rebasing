@@ -158,10 +158,16 @@ jobs:
           $dir = "target/$target/release"
           $stage = Join-Path $env:RUNNER_TEMP "rebasing-portable"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "$dir/rebasing.exe" "$stage/openidea.exe" -Force
+          Copy-Item "$dir/rebasing.exe" "$stage/rebasing.exe" -Force
           if (Test-Path "$dir/WebView2Loader.dll") {
             Copy-Item "$dir/WebView2Loader.dll" $stage -Force
           }
+          @(
+            "OPENIDEA_LOCAL_DATA_DIR=local-data",
+            "OPENIDEA_CONFIG_DIR=config",
+            "OPENIDEA_DATA_DIR=data",
+            "OPENIDEA_LOG_DIR=logs"
+          ) | Set-Content -Path "$stage/openidea.properties" -Encoding ascii
           Compress-Archive -Path "$stage/*" -DestinationPath $asset -Force
           $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
           "$hash  $asset" | Out-File -Encoding ascii "$asset.sha256"
@@ -180,4 +186,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
-        run: gh release edit "$TAG" --draft=false --prerelease
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --draft=false --prerelease
+          latest_tag="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s -r 'add | map(select(.prerelease and ( .draft | not ) and .tag_name != "rebasing-latest" and any(.assets[]; .name == "latest.json"))) | sort_by(.published_at) | last | .tag_name // empty')"
+          if [ -z "$latest_tag" ]; then
+            echo "No prerelease updater manifest exists yet; skipping rolling manifest."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/latest-manifest"
+          gh release download "$latest_tag" --pattern latest.json --dir "$RUNNER_TEMP/latest-manifest"
+          if ! gh release view rebasing-latest >/dev/null 2>&1; then
+            gh release create rebasing-latest --prerelease --title "Rebasing latest prerelease" --notes "Rolling updater manifest; generated from the newest published prerelease." --target "$GITHUB_SHA"
+          fi
+          gh release upload rebasing-latest "$RUNNER_TEMP/latest-manifest/latest.json" --clobber

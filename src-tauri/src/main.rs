@@ -15,7 +15,7 @@ fn main() {
     if windows_update::relaunched_from_desktop() {
         return;
     }
-    // A portable install's `openidea.properties` moves the data directories.
+    // A portable install's rebasing.properties moves the data directories.
     ide_host::data_dirs::load_properties_file();
     #[cfg(target_os = "macos")]
     macos_webview::ensure_modern_webkit();
