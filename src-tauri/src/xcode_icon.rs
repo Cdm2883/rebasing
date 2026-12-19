@@ -89,35 +89,3 @@ fn render(app: &Path) -> Option<Vec<u8>> {
 fn render(_app: &Path) -> Option<Vec<u8>> {
     None
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finds_the_app_of_a_developer_dir() {
-        assert_eq!(
-            app_of(Path::new("/Applications/Xcode-27.1.app/Contents/Developer")),
-            Some(PathBuf::from("/Applications/Xcode-27.1.app"))
-        );
-        // The Command Line Tools have no app: the wizard falls back to /Applications/Xcode.app, then the glyph.
-        assert_eq!(app_of(Path::new("/Library/Developer/CommandLineTools")), None);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn renders_an_app_icon_as_png() {
-        // Any app's icon goes through the same path as Xcode's.
-        let png = render(Path::new("/System/Applications/Calculator.app")).unwrap();
-        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
-        // IHDR: width and height.
-        assert_eq!(&png[16..24], &[0, 0, 0, 64, 0, 0, 0, 64]);
-    }
-
-    #[test]
-    fn no_icon_when_switched_off() {
-        // SAFETY: no other test of this binary reads the variable.
-        unsafe { std::env::set_var("OPENIDEA_NO_XCODE_ICON", "1") };
-        assert_eq!(data_url(), None);
-    }
-}

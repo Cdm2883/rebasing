@@ -1,9 +1,0 @@
-plugins {
-    id 'java-library'
-}
-
-dependencies {
-    api libs.guava
-    implementation libs.commons.lang3
-    testImplementation testLibs.junit.jupiter
-}

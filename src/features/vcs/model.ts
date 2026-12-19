@@ -104,7 +104,7 @@ export function rootOf(path: string, roots: readonly string[]): string | null {
   return best ?? (roots.includes(p) ? p : null);
 }
 
-const VCS_NAMES: Record<VcsKind, string> = { git: "Git", subversion: "SVN", perforce: "Perforce" };
+const VCS_NAMES: Record<string, string> = { git: "Git" };
 
 /** What the add and remove messages call the version control holding `paths`. */
 export function vcsNameOf(paths: readonly string[], roots: readonly string[], kinds: Record<string, VcsKind>): string {

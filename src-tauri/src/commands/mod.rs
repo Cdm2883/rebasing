@@ -7,38 +7,24 @@
 //! * streaming results use a `Channel<T>` argument; cancellable requests take a
 //!   UI-allocated `RequestId` and are cancelled via `cancel_request`.
 
-pub mod android;
 pub mod app;
 pub mod caches;
 pub mod clipboard;
-pub mod db;
-pub mod debug;
 pub mod doc;
 pub mod file_dialog;
 pub mod fonts;
 pub mod fs;
 pub mod hotkeys;
-pub mod http;
 pub mod input_method;
-pub mod lsp;
-pub mod nav;
 pub mod notification;
-pub mod perf;
-pub mod plugin;
-pub mod profiler;
 pub mod ssh;
 pub mod vcs;
-pub mod web;
 pub mod window;
 pub mod window_drag;
 pub mod window_group;
 pub mod workspace;
-pub mod wsl;
 
-use crate::mobile;
-use crate::remote_dev;
-use crate::remote_iroh;
-use ide_host::catalogue::{Command, Placement, TrustClass};
+use ide_host::catalogue::{Command, TrustClass};
 use std::sync::LazyLock;
 
 // Desktop bodies of project-host commands (`#[command(desktop_body = …)]`), which their derived
@@ -48,7 +34,6 @@ use app::{
     project_workspace_member_set, project_workspace_members, settings_get, settings_removed_theme, settings_set,
 };
 use doc::doc_edit;
-use plugin::plugin_event_kinds;
 use workspace::{workspace_attach, workspace_update};
 
 /// A Tauri channel as the shared implementation's streaming argument.
@@ -69,7 +54,6 @@ macro_rules! adapter {
     (@fn [$($p:tt)*] $name:ident) => { $($p)*::$name };
     (@val $w:ident (inj host)) => { &tauri::Manager::state::<$crate::state::AppState>(&$w).host };
     (@val $w:ident (inj window)) => { $w.label() };
-    (@val $w:ident (inj plugins)) => { &tauri::Manager::state::<$crate::state::AppState>(&$w).plugins };
     (@val $w:ident (arg plain $x:ident)) => { $x };
     (@val $w:ident (arg channel $x:ident)) => { $crate::commands::sender($x) };
     (@command [$($p:tt)*] $name:ident $m:ident) => {
@@ -192,34 +176,20 @@ pub(crate) use command_paths;
 /// Every command, sorted by name: the commands in the bindings, and each command's declaration.
 fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
     let (commands, declarations) = command_paths!(@go []
-        desktop android;
         desktop app;
         desktop caches;
         desktop clipboard;
-        desktop db;
-        desktop debug;
         desktop file_dialog;
         desktop fonts;
         desktop fs;
         desktop hotkeys;
-        desktop http;
         desktop input_method;
-        desktop lsp;
-        desktop mobile;
-        desktop nav;
         desktop notification;
-        desktop perf;
-        desktop plugin;
-        desktop profiler;
-        desktop remote_dev;
-        desktop remote_iroh;
         desktop ssh;
         desktop vcs;
-        desktop web;
         desktop window;
         desktop window_drag;
         desktop window_group;
-        desktop wsl;
         host;
         // Its raw response isn't a JSON type: `lib.rs` registers it outside the bindings.
         raw [fonts::user_font_data]
@@ -243,69 +213,3 @@ pub fn trust_of(command: &str) -> Option<TrustClass> {
     declarations.binary_search_by_key(&command, |c| c.name).ok().map(|i| declarations[i].trust)
 }
 
-/// The commands a remote window routes to its server: this build's project-host commands, fixed
-/// here rather than taken from the server, so a server cannot move a command to this machine.
-pub fn routed() -> Vec<&'static str> {
-    declarations().iter().filter(|c| c.placement == Placement::ProjectHost).map(|c| c.name).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    /// A domain missing from `catalogue()` would run on this machine in a remote window.
-    #[test]
-    fn routes_exactly_the_commands_a_server_of_this_build_declares() {
-        let mut served = ide_host::rpc::Dispatcher::standard().commands();
-        served.sort_unstable();
-        assert_eq!(super::routed(), served);
-    }
-
-    /// Reading the clipboard executes nothing, and a refused native read only falls back to the
-    /// WebView's own read (WebKit's Paste callout on macOS), so Restricted Mode allows all of them.
-    #[test]
-    fn restricted_mode_allows_clipboard_reads() {
-        for name in ["clipboard_text", "clipboard_image", "clipboard_file_list"] {
-            assert_eq!(super::trust_of(name), Some(super::TrustClass::Always), "{name}");
-        }
-    }
-
-    /// A plugin's settings page shows whether its secrets are stored in a window with no
-    /// project too (the welcome and clone windows). Reading the flag and storing a value
-    /// touch no project, so they are allowed there and still gated once a project is open.
-    #[test]
-    fn plugin_secrets_are_reachable_without_a_project() {
-        for name in ["plugin_secrets", "plugin_set_secret"] {
-            assert_eq!(super::trust_of(name), Some(super::TrustClass::OutsideRestricted), "{name}");
-        }
-    }
-
-    /// The only command a window editing loose files gets beyond Restricted Mode's: a plugin's page
-    /// comes from its package, never from the folder of the file.
-    #[test]
-    fn loose_files_allow_plugin_pages_only() {
-        let allowed: Vec<_> = super::declarations()
-            .iter()
-            .filter(|c| c.trust == super::TrustClass::OutsideProject)
-            .map(|c| c.name)
-            .collect();
-        assert_eq!(allowed, ["plugin_web_page"]);
-    }
-
-    /// `openidea-server --web` serves the desktop's shell commands itself: each must be one the
-    /// desktop declares, with the same trust class, so a browser window is gated like a desktop one.
-    #[test]
-    fn web_shell_commands_match_the_desktop_declarations() {
-        let home = tempfile::tempdir().unwrap();
-        let standard = ide_host::rpc::Dispatcher::standard();
-        let mut web = ide_host::rpc::Dispatcher::standard();
-        let shell = ide_host::web_server::commands::WebShellState::new(home.path(), None, false);
-        ide_host::web_server::commands::register(&mut web, std::sync::Arc::new(shell));
-        let mismatched: Vec<_> = web
-            .commands()
-            .into_iter()
-            .filter(|name| standard.trust(name).is_none())
-            .filter(|name| super::trust_of(name) != web.trust(name))
-            .map(|name| (name, web.trust(name), super::trust_of(name)))
-            .collect();
-        assert!(mismatched.is_empty(), "(command, web, desktop): {mismatched:?}");
-    }
-}

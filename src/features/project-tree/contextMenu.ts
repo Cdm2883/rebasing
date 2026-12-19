@@ -2,12 +2,10 @@
 import { openCopyPathChooser } from "@/editor/api";
 import { argKeys, executeAction, getAction } from "@/platform/actions";
 import type { PathKind } from "@/platform/copyPath";
-import { useBuildModel } from "@/platform/buildModel";
 import { getContext } from "@/platform/context";
 import { canOpenWithSystemApp, canRevealInFileManager, fileManagerName } from "@/platform/fileManager";
 import { formatBinding, hostBinding, isMacHost, shortcutLabel } from "@/platform/keymap";
 import { effectiveContentRoots, validateProjectStructure } from "@/platform/languageSettings";
-import { isAbsolutePath } from "@/platform/paths";
 import { relativePath, useProject } from "@/platform/project";
 import { useBuildPresentation } from "@/platform/projectPresentation";
 import { currentDetectedRoots, currentRoots } from "@/platform/projectRoots";
@@ -23,7 +21,6 @@ import {
 import { canAddAsLibrary, isLibraryNode, openAddAsLibraryDialog } from "./addLibrary";
 import { directoryRole, markDirectoryMenu, markFileMenu } from "./markDirectory";
 import { fileColorMenu } from "./fileColor";
-import { mavenExternalRoots } from "./mavenRoots";
 import type { ProjectNode } from "./model";
 import { packageKindAt } from "./packages";
 import {
@@ -37,7 +34,6 @@ import {
   referencesFor,
   delegate,
   deleteSelection,
-  findFileUsages,
   folderOf,
   openCopyDialog,
   openFile,
@@ -46,7 +42,6 @@ import {
   openSelectionInRightSplit,
   paste,
   openWithAssociatedApp,
-  reformatNodes,
   reloadFromDisk,
   revealInFinder,
 } from "./operations";
@@ -220,16 +215,9 @@ function workspaceMemberItems(node: ProjectNode | null): MenuItem[] {
   ];
 }
 
-/** Folders of Project Structure content roots and of Maven / Gradle modules outside the project folder. */
+/** Folders of Project Structure content roots outside the project folder. */
 function externalModuleFolders(root: string): string[] {
-  const { root: buildRoot, model } = useBuildModel.getState();
-  const build = buildRoot === root ? model : null;
-  return [
-    ...effectiveContentRoots(validateProjectStructure(useProject.getState().settings?.projectStructure)),
-    ...mavenExternalRoots(build?.maven?.projects ?? [], root).map((r) => r.path),
-    // The build model keeps the folders of modules outside the project absolute.
-    ...(build?.gradle ?? []).flatMap((g) => g.projects.map((p) => p.dir)).filter(isAbsolutePath),
-  ];
+  return effectiveContentRoots(validateProjectStructure(useProject.getState().settings?.projectStructure));
 }
 
 /** `at`: where the menu opens, for the popups its items open (Copy Path/Reference…). */
@@ -338,13 +326,6 @@ export function contextMenuItems(
   );
 
   push(
-    inWorkspace &&
-      singleFile && {
-        id: "findUsages",
-        label: "Find Usages",
-        shortcut: keyLabel("project.findUsages"),
-        run: () => void findFileUsages(singleFile.path),
-      },
     !!folder && delegated("find.inPath", { directory: folder }, "Find in Files…", { icon: "search" }),
     !!folder && delegated("find.replaceInPath", { directory: folder }, "Replace in Files…"),
     { kind: "separator" },
@@ -391,23 +372,6 @@ export function contextMenuItems(
     { kind: "separator" },
   );
 
-  push(
-    nodes.some((n) => !n.group) &&
-      getAction(singleFile ? "code.reformatFile" : "code.reformatFiles") && {
-        id: "reformat",
-        label: "Reformat Code",
-        shortcut: keyLabel("project.reformatCode"),
-        run: () => void reformatNodes(nodes),
-      },
-    singleFile &&
-      getAction("code.optimizeImportsFile") && {
-        id: "optimizeImports",
-        label: "Optimize Imports",
-        shortcut: keyLabel("project.optimizeImports"),
-        run: () => void delegate("code.optimizeImportsFile", { path: singleFile.path }),
-      },
-    { kind: "separator" },
-  );
 
   // Contributed groups (Run / Debug '…', More Run/Debug ›), each followed by a separator.
   push(...menuGroupItems("projectView", contributionContext));

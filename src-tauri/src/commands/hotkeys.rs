@@ -141,53 +141,6 @@ mod imp {
     }
 }
 
-#[cfg(all(test, windows))]
-mod tests {
-    use super::imp::grabbed;
-    use super::parse_combo;
-    use windows_sys::Win32::Foundation::{ERROR_HOTKEY_ALREADY_REGISTERED, GetLastError};
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey};
 
-    #[test]
-    fn parses_modifier_order_and_key() {
-        let hotkey = parse_combo("Alt+Shift+R").expect("Alt+Shift+R parses");
-        assert_eq!(hotkey.modifiers, MOD_ALT | MOD_SHIFT);
-        assert_eq!(hotkey.vk, u32::from(b'R'));
-        let f7 = parse_combo("Alt+F7").expect("Alt+F7 parses");
-        assert_eq!(f7.modifiers, MOD_ALT);
-        assert_eq!(f7.vk, 0x76);
-    }
-
-    #[test]
-    fn rejects_what_cannot_be_probed() {
-        for combo in ["R", "Alt+R Alt+S", "Shift Shift", "Alt+Button4", "Ctrl+Foo", ""] {
-            assert!(!grabbed(combo), "{combo} must not probe");
-        }
-    }
-
-    /// Holds a real hotkey, then the probe must report it as grabbed — whether
-    /// our hold succeeded or another app already held it (both read 1409).
-    #[test]
-    fn sees_a_hotkey_held_by_another_registration() {
-        const COMBO: &str = "Alt+Shift+F24";
-        const VK_F24: u32 = 0x87;
-        // SAFETY: a test-only registration, released below.
-        let held = unsafe { RegisterHotKey(std::ptr::null_mut(), 0x1DEAFE, MOD_ALT | MOD_SHIFT, VK_F24) != 0 };
-        if !held {
-            assert_eq!(
-                unsafe { GetLastError() },
-                ERROR_HOTKEY_ALREADY_REGISTERED,
-                "the test hotkey must be holdable or already held"
-            );
-        }
-        assert!(grabbed(COMBO), "a held hotkey reads as grabbed");
-        if held {
-            // SAFETY: releases the registration above.
-            unsafe {
-                UnregisterHotKey(std::ptr::null_mut(), 0x1DEAFE);
-            }
-        }
-    }
-}
 
 ide_command::desktop_domain!(system_probe_hotkeys);

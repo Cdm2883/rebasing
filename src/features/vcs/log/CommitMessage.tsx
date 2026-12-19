@@ -13,7 +13,7 @@ import { useCommitDetails } from "../logDetails";
 import { refLabels, type RefLabel } from "../logOptions";
 import { goToRef } from "../logStore";
 import { commitKey, commitRepo } from "../multiRoot";
-import { currentRepo, useVcsKind } from "../store";
+import { currentRepo } from "../store";
 import { openDialog } from "../dialogs";
 import { useBranchLastCommits } from "./containingBranchTimes";
 import { useDropdownMenu } from "./logHooks";
@@ -158,7 +158,7 @@ export function CommitMessage({
 }) {
   const { details, error } = useCommitDetails(commit, !compact);
   const repo = commitRepo(commit) ?? currentRepo();
-  const git = useVcsKind(repo) === "git";
+  const git = true;
   const goTo = (rev: string) => goToLink(rev, repo);
   return (
     <div className={clsx(compact && styles.commitEntry)}>

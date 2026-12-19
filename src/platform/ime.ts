@@ -15,9 +15,7 @@ export function isImeKey(e: KeyboardEvent): boolean {
 }
 
 function isPlainTextField(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return false;
-  // xterm's hidden textarea has its own IME handling (features/terminal/imeInput.ts).
-  return !target.closest(".xterm");
+  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 }
 
 /**

@@ -7,7 +7,6 @@ import { auxiliaryWindow } from "@/platform/auxWindow";
 import { installInclusionSync } from "./inclusionSync";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { installBackendChangelists } from "./backendChangelists";
-import { gateByVcsKind } from "./vcsKind";
 import { registerVcsToolWindow } from "./vcsToolWindow";
 import { installVcsArgContext } from "./vcsArgContext";
 import { installGitEnabledContext, whileVcsEnabled } from "@/platform/gitEnabled";
@@ -36,7 +35,6 @@ import {
   comparisonPaneIds,
   type BranchComparisonData,
 } from "./CompareBranches";
-import { registerPerforce } from "./perforce";
 import {
   controlLabel,
   controlOperation,
@@ -77,18 +75,16 @@ import { installCommitMessages, useCommit } from "./commitStore";
 import { installDraftRevision, provideCommit } from "./commitSelection";
 import { activate as activateConflictBanner } from "./conflictBanner";
 import { registerWorktreeIncludeEditor } from "./worktreeInclude";
-import { activate as activateConflictMarkers } from "./conflictMarkers";
 import { MergeRebaseWidget } from "./MergeRebaseWidget";
 import { installFileConfirmations } from "./confirmations";
 import { installIncomingCheck } from "./incoming";
 import { closeLogTab, installGitLog, selectGitTab, useGitLog } from "./logStore";
-import { installSvnToolWindow } from "./svnWorkingCopies";
 import {
   currentRepoRoot,
   annotateLabel,
+  rootOfKind,
   existsOnDisk,
   installVcsStore,
-  trackOtherVcsRoots,
   onConflictsChanged,
   onConflictsCleared,
   refreshNow,
@@ -217,7 +213,7 @@ function conflictsBody(names: string[]): string {
 function registerGitContributions(): () => void {
   const disposers = [
     installIncomingCheck(),
-    registerActions(gateByVcsKind(openOnRemoteActions)),
+    registerActions(openOnRemoteActions),
     registerOpenOnRemote(),
     registerActions(copyRepositoryPathActions),
     registerActions(copyBranchNameActions),
@@ -414,7 +410,6 @@ export function activate(): () => void {
   const disposers = [
     installGitEnabledContext(),
     installVcsStore(),
-    trackOtherVcsRoots(),
     installLfsNotice(),
     installSubmoduleNotice(),
     installUnavailableReposNotice(),
@@ -422,7 +417,6 @@ export function activate(): () => void {
     installOperationNoticeExpiry(() => resolvedNoticeRepo),
     installRootSync(),
     installGitLog(),
-    installSvnToolWindow(),
     installDiagnosticsTracking(),
     installCommitChecks(),
     useTodoSettings.subscribe(() => {
@@ -456,7 +450,6 @@ export function activate(): () => void {
       (signOff) => useCommit.setState({ signOff }),
     ),
     registerVcsActions(),
-    registerPerforce(),
     activateSettingsPages(),
     registerLocalHistoryActions(),
     installChangelists(),
@@ -466,7 +459,6 @@ export function activate(): () => void {
     registerMergeActions(),
     registerOverlay({ id: "vcs.dialogs", component: VcsDialogHost }),
     registerWorktreeIncludeEditor(),
-    activateConflictMarkers(),
     registerEditorKind({
       kind: "git-revision",
       standalone: true,

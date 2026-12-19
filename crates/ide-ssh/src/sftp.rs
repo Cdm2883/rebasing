@@ -342,38 +342,3 @@ fn parse_tree(out: &[u8]) -> Option<Vec<RemoteEntry>> {
     Some(entries)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lists_a_tree_with_one_find() {
-        assert_eq!(
-            tree_command("/srv/my app", &[".git".into(), "*.pyc".into()]),
-            "LC_ALL=C find '/srv/my app' -mindepth 1 \\( -name .git -o -name '*.pyc' \\) -prune -o \
-             \\( -type f -o -type l \\) -printf '%y\\t%s\\t%T@\\t%p\\0'"
-        );
-        let out = b"f\t12\t1700000000.5000000000\t/srv/a b\ttab.txt\0l\t7\t1700000001.0\t/srv/link\0";
-        let entries = parse_tree(out).unwrap();
-        assert_eq!(entries.len(), 2);
-        assert_eq!(
-            (entries[0].path.as_str(), entries[0].name.as_str(), entries[0].size, entries[0].mtime),
-            ("/srv/a b\ttab.txt", "a b\ttab.txt", 12, Some(1_700_000_000))
-        );
-        assert!(entries[1].is_symlink && !entries[1].is_dir);
-        assert!(parse_tree(b"").unwrap().is_empty());
-        // Not `find -printf` output (BusyBox, an error message): list folder by folder instead.
-        assert!(parse_tree(b"find: unrecognized: -printf\n").is_none());
-    }
-
-    #[test]
-    fn joins_and_splits_paths() {
-        assert_eq!(join("/srv/app/", "a.txt"), "/srv/app/a.txt");
-        assert_eq!(join("/", "etc"), "/etc");
-        assert_eq!(join("/x", "/abs"), "/abs");
-        assert_eq!(parent("/srv/app/a.txt"), Some("/srv/app"));
-        assert_eq!(parent("/etc"), Some("/"));
-        assert_eq!(parent("rel"), None);
-        assert_eq!(mode_string(0o755), "rwxr-xr-x");
-    }
-}

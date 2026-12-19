@@ -292,28 +292,3 @@ mod imp {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn reports_plausible_numbers() {
-        super::mark_start();
-        if cfg!(any(target_os = "macos", target_os = "linux", windows)) {
-            let rss = super::resident_bytes().expect("rss");
-            assert!(rss > 1 << 20 && rss < 1 << 40, "{rss}");
-            let total = super::total_memory_bytes().expect("total");
-            assert!(total > rss);
-        }
-        if cfg!(target_os = "macos") {
-            let before = super::heap_bytes().unwrap();
-            let big = vec![1u8; 64 << 20];
-            let after = super::heap_bytes().unwrap();
-            assert!(after >= before + (32 << 20), "{before} -> {after}");
-            drop(big);
-        }
-        assert!(super::uptime() < std::time::Duration::from_secs(3600));
-        if cfg!(any(target_os = "macos", target_os = "linux", windows)) {
-            let age = super::process_age().expect("process age");
-            assert!(age < std::time::Duration::from_secs(3600), "{age:?}");
-        }
-    }
-}

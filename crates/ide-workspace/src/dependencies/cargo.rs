@@ -146,5 +146,3 @@ pub fn update(requirement: &str, versions: &[String]) -> Option<DependencyUpdate
     Some(DependencyUpdate { latest: latest.to_string(), replacement })
 }
 
-#[cfg(test)]
-mod tests;

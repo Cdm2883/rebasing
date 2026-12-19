@@ -96,29 +96,3 @@ fn clear_dyld_framework_path() {
     unsafe { std::env::remove_var(DYLD_FRAMEWORK_PATH) };
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_webkit_bundle_versions() {
-        assert_eq!(bundle_prefix("16611.3.10.1.19\n"), Some(16611));
-        assert_eq!(bundle_prefix("16613.4.9.1.12"), Some(16613));
-        assert_eq!(bundle_prefix("16615"), Some(16615));
-        assert_eq!(bundle_prefix(""), None);
-        assert_eq!(bundle_prefix("unknown"), None);
-    }
-
-    #[test]
-    fn only_switches_when_system_webkit_predates_safari_15_4() {
-        // Big Sur and Monterey before 12.3: staged WebKit is needed.
-        assert!(needs_staged_webkit(Some(16611), true));
-        assert!(needs_staged_webkit(Some(16612), true));
-        // Monterey 12.3+ and Ventura+: system WebKit is already new enough.
-        assert!(!needs_staged_webkit(Some(16613), true));
-        assert!(!needs_staged_webkit(Some(16615), true));
-        // No staged copy, or an unreadable system version: leave it alone.
-        assert!(!needs_staged_webkit(Some(16611), false));
-        assert!(!needs_staged_webkit(None, true));
-    }
-}

@@ -11,7 +11,6 @@ import {
 import { flushSync } from "react-dom";
 import clsx from "clsx";
 import { editorsFor, getNavigationHistory } from "@/editor/api";
-import { call, commands, type OutlineItem } from "@/platform/ipc";
 import { monoFontFamily } from "@/platform/fonts";
 import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
@@ -41,9 +40,8 @@ import {
   type OpenEditorTab,
   type ToolWindowContribution,
 } from "@/workbench/contributions";
-import { highlightTokens, languageForPath, type CodeToken } from "@/editor/lsp/markdown";
+import { highlightTokens, languageForPath, type CodeToken } from "@/editor/markdown";
 import { basename, openInListOrder, openLocation, relDir } from "../common/open";
-import { outlinePathAt } from "../structure/outline";
 import { fromNavigationHistory, isDismissed, mergeLocations, type RecentLocation } from "../common/locations";
 import { dismissLocation, useTracking } from "../common/tracking";
 import {
@@ -51,7 +49,6 @@ import {
   filterRecentFiles,
   initialFileIndex,
   lineSegments,
-  locationBreadcrumb,
   locationTime,
   sharedFileNames,
   switcherItems,
@@ -538,33 +535,11 @@ function withSnippets(list: RecentLocation[], recorded: readonly RecentLocation[
   });
 }
 
-function breadcrumbOf(outline: readonly OutlineItem[] | undefined, l: RecentLocation): string {
-  return outline ? locationBreadcrumb(outlinePathAt(outline, { line: l.line, col: l.col })) : "";
-}
-
 /** Strips the common indentation so snippets line up at the left edge. */
 function dedent(lines: readonly string[]): string[] {
   const indents = lines.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length);
   const min = indents.length ? Math.min(...indents) : 0;
   return lines.map((l) => l.slice(Math.min(min, l.length - l.trimStart().length)));
-}
-
-/** Outlines of the open documents among `paths` (breadcrumbs); closed files get none. */
-function useOpenOutlines(paths: readonly string[]): ReadonlyMap<string, OutlineItem[]> {
-  const [outlines, setOutlines] = useState<ReadonlyMap<string, OutlineItem[]>>(() => new Map());
-  const requested = useRef(new Set<string>());
-  useEffect(() => {
-    for (const path of new Set(paths)) {
-      if (requested.current.has(path)) continue;
-      const doc = editorsFor(path)[0]?.ctx.doc;
-      if (doc === undefined) continue;
-      requested.current.add(path);
-      call(commands.docOutline(doc))
-        .then((items) => setOutlines((m) => new Map(m).set(path, items)))
-        .catch(() => {});
-    }
-  }, [paths]);
-  return outlines;
 }
 
 const tokenCache = new Map<string, CodeToken[]>();
@@ -654,8 +629,6 @@ function RecentLocationsDialog() {
     [source, query, changedOnly, root],
   );
   const active = items.length ? Math.min(index, items.length - 1) : -1;
-  const paths = useMemo(() => items.map((l) => l.path), [items]);
-  const outlines = useOpenOutlines(paths);
   // Relative times as of opening the popup.
   const [now] = useState(() => Date.now());
 
@@ -735,11 +708,10 @@ function RecentLocationsDialog() {
           empty={<span>{changedOnly ? tx("No changed locations") : tx("No recent locations")}</span>}
           renderItem={(l) => {
             const name = basename(l.rel);
-            const breadcrumb = breadcrumbOf(outlines.get(l.path), l);
             const directory = isVirtualUri(l.path)
               ? virtualContainer(l.path)
               : (materializedLibraryContainer(l.path) ?? relDir(l.rel));
-            const context = breadcrumb && breadcrumb !== name ? breadcrumb : directory;
+            const context = directory;
             return (
               <div className={styles.location}>
                 <div className={styles.locationHeader} title={l.rel}>

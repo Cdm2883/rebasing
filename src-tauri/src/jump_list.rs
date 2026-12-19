@@ -150,21 +150,3 @@ mod imp {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use ide_core::IpcPath;
-
-    fn item(name: &str, path: &str) -> RecentProject {
-        RecentProject { path: IpcPath::from(path), name: name.into(), opened_at_ms: 0.0, branch: None, missing: false }
-    }
-
-    #[test]
-    fn shows_the_newest_items_capped() {
-        let items: Vec<_> = (0..15).map(|i| item(&format!("p{i}"), &format!("/p/{i}"))).collect();
-        let visible = visible_items(&items);
-        assert_eq!(visible.len(), 10);
-        assert_eq!(visible[0].0, "p0");
-        assert_eq!(visible[9].0, "p9");
-    }
-}

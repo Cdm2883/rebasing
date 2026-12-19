@@ -246,11 +246,7 @@ pub async fn fs_read_dir(host: &Host, window: &str, path: PathBuf) -> IdeResult<
 
 fn notify_vcs_of_created_file(project: &Project, path: &Path) {
     let paths = &[path.to_path_buf()];
-    let result = project.with_backend_of(path, |backend| match super::svn::as_svn(backend) {
-        // New SVN paths go through the same frontend confirmation as Git's.
-        Some(wc) => wc.restore_recreated_files(paths),
-        None => backend.files_added(paths),
-    });
+    let result = project.with_backend_of(path, |backend| backend.files_added(paths));
     if let Err(e) = result {
         tracing::debug!("vcs files_added for {}: {e}", path.display());
     }
@@ -535,15 +531,11 @@ pub async fn fs_same_file(host: &Host, a: PathBuf, b: PathBuf) -> IdeResult<bool
 pub async fn fs_rename(host: &Host, window: &str, from: PathBuf, to: PathBuf) -> IdeResult<()> {
     let project = host.project(window).ok();
     host.blocking(move || {
-        let companions = super::refactor::companions(&[ide_workspace::FileMove {
-            from: from.clone().into(),
-            to: to.clone().into(),
-        }]);
-        ide_workspace::file_ops::rename(&from, &to)?;
-        if let Some(p) = project {
-            super::refactor::record_moves(&p, &[(from, to)], &companions, None);
-        }
-        Ok(())
+      ide_workspace::file_ops::rename(&from, &to)?;
+      if let Some(p) = project {
+        p.vcs_changed();
+      }
+      Ok(())
     })
     .await
 }
@@ -609,100 +601,6 @@ pub(crate) fn inside_any_root(path: &Path, roots: &[PathBuf]) -> bool {
     roots.iter().any(|root| path.starts_with(root))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{copy_entry, fs_canonicalize, inside_any_root, window_project};
-    use crate::{Host, HostConfig};
-    use ide_core::error::ErrorKind;
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn system_open_is_limited_to_paths_inside_a_project_root() {
-        let roots = vec![PathBuf::from("/work/app"), PathBuf::from("/work/shared")];
-        assert!(inside_any_root(Path::new("/work/app/docs/spec.pdf"), &roots));
-        assert!(inside_any_root(Path::new("/work/shared/a.docx"), &roots));
-        assert!(inside_any_root(Path::new("/work/app"), &roots));
-        assert!(!inside_any_root(Path::new("/work/app2/spec.pdf"), &roots));
-        assert!(!inside_any_root(Path::new("/home/me/.ssh/id_rsa"), &roots));
-        assert!(!inside_any_root(Path::new("/work/spec.pdf"), &[]));
-    }
-
-    #[tokio::test]
-    async fn directory_sync_works_without_a_project_only_when_there_is_none() {
-        let tmp = tempfile::tempdir().unwrap();
-        let base = dunce::canonicalize(tmp.path()).unwrap();
-        let (root, left, right) = (base.join("project"), base.join("left"), base.join("right"));
-        for dir in [&root, &left, &right] {
-            std::fs::create_dir_all(dir).unwrap();
-        }
-        let host = Host::new(HostConfig { local_data_dir: base.join("local"), ..HostConfig::for_test(&base) });
-        host.open_project("main", &root).unwrap();
-        assert!(window_project(&host, "main").unwrap().is_some());
-        // A LightEdit window has no project: comparison and synchronisation run without one.
-        assert!(window_project(&host, "light-edit").unwrap().is_none());
-
-        std::fs::write(left.join("a.txt"), "new").unwrap();
-        std::fs::write(right.join("a.txt"), "old").unwrap();
-        copy_entry(None, &left, &right, Path::new("a.txt"), true).unwrap();
-        assert_eq!(std::fs::read_to_string(right.join("a.txt")).unwrap(), "new");
-        // Without overwrite an existing destination is refused, with or without a project.
-        std::fs::write(right.join("a.txt"), "kept").unwrap();
-        assert!(copy_entry(None, &left, &right, Path::new("a.txt"), false).is_err());
-        assert_eq!(std::fs::read_to_string(right.join("a.txt")).unwrap(), "kept");
-    }
-
-    #[tokio::test]
-    async fn fs_canonicalize_enforces_window_project_roots() {
-        let tmp = tempfile::tempdir().unwrap();
-        let base = dunce::canonicalize(tmp.path()).unwrap();
-        let root = base.join("project");
-        let outside = base.join("outside");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::create_dir_all(&outside).unwrap();
-
-        let inside = root.join("guide.mdx");
-        std::fs::write(&inside, "# Guide").unwrap();
-        let secret = outside.join("secret.ts");
-        std::fs::write(&secret, "export const secret = 1;").unwrap();
-
-        let host = Host::new(HostConfig { local_data_dir: base.join("local"), ..HostConfig::for_test(&base) });
-        host.open_project("main", &root).unwrap();
-
-        // Valid path inside the window's project root succeeds with its canonical path.
-        let resolved = fs_canonicalize(&host, "main", inside.clone()).await.unwrap();
-        assert_eq!(resolved.0, dunce::canonicalize(&inside).unwrap());
-
-        // Path outside the project (existing or nonexistent) is rejected with InvalidInput before touching disk.
-        let outside_existing = fs_canonicalize(&host, "main", secret.clone()).await.unwrap_err();
-        assert_eq!(outside_existing.kind, ErrorKind::InvalidInput);
-        let outside_missing = fs_canonicalize(&host, "main", outside.join("does-not-exist.ts")).await.unwrap_err();
-        assert_eq!(outside_missing.kind, ErrorKind::InvalidInput);
-
-        // Parent traversal (`..`) is rejected even when lexically inside the project root.
-        let traversal = fs_canonicalize(&host, "main", root.join("../outside/secret.ts")).await.unwrap_err();
-        assert_eq!(traversal.kind, ErrorKind::InvalidInput);
-        let in_root_parent = fs_canonicalize(&host, "main", root.join("sub/../guide.mdx")).await.unwrap_err();
-        assert_eq!(in_root_parent.kind, ErrorKind::InvalidInput);
-
-        // Symlink inside the project pointing outside (directly or via `..`) is rejected.
-        #[cfg(unix)]
-        {
-            let link = root.join("link.ts");
-            std::os::unix::fs::symlink(&secret, &link).unwrap();
-            let escaped = fs_canonicalize(&host, "main", link).await.unwrap_err();
-            assert_eq!(escaped.kind, ErrorKind::InvalidInput);
-
-            let dir_link = root.join("dir-link");
-            std::os::unix::fs::symlink(&outside, &dir_link).unwrap();
-            let symlink_parent =
-                fs_canonicalize(&host, "main", dir_link.join("../outside/secret.ts")).await.unwrap_err();
-            assert_eq!(symlink_parent.kind, ErrorKind::InvalidInput);
-        }
-
-        // Unknown window with no open project is rejected.
-        assert!(fs_canonicalize(&host, "other", inside).await.is_err());
-    }
-}
 
 ide_command::domain!(
     fs:

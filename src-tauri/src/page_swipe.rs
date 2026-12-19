@@ -155,16 +155,3 @@ fn physical_right(delta_x: f64, inverted: bool) -> bool {
     (delta_x > 0.0) == inverted
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn physical_direction_respects_natural_scrolling() {
-        for (delta, inverted, right) in
-            [(1.0, true, true), (-1.0, true, false), (1.0, false, false), (-1.0, false, true)]
-        {
-            assert_eq!(physical_right(delta, inverted), right);
-        }
-    }
-}

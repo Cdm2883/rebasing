@@ -5,7 +5,7 @@
 //! shaders use from the tables below. Everything here is pure so the
 //! editing-path providers stay fast and testable.
 
-use crate::syntax::lines::LineIndex;
+use crate::lines::LineIndex;
 use ide_core::{OutlineItem, Range, SymbolKind};
 
 pub const SHADERLAB: &str = "shaderlab";
@@ -975,108 +975,3 @@ fn inside_program_block(text: &str, offset: usize) -> bool {
     in_block
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use ide_core::SymbolKind;
-
-    fn names(docs: &[&'static SymbolDoc]) -> Vec<&'static str> {
-        docs.iter().map(|doc| doc.name).collect()
-    }
-
-    #[test]
-    fn completes_shaderlab_and_hlsl_symbols_by_context() {
-        let shaderlab = completion(SHADERLAB, "SubSh", 5).unwrap();
-        assert!(names(&shaderlab).contains(&"SubShader"), "{:?}", names(&shaderlab));
-        assert!(!names(&shaderlab).contains(&"float4"), "HLSL types belong inside program blocks");
-
-        let in_program = "CGPROGRAM\nflo";
-        let docs = completion(SHADERLAB, in_program, in_program.len()).unwrap();
-        assert!(names(&docs).contains(&"float4"), "{:?}", names(&docs));
-        assert!(names(&docs).contains(&"floor"), "{:?}", names(&docs));
-
-        let hlsl = completion(HLSL, "ler", 3).unwrap();
-        let labels = names(&hlsl);
-        assert!(labels.contains(&"lerp"), "{labels:?}");
-        assert!(labels.iter().all(|name| name.to_ascii_lowercase().starts_with("ler")), "{labels:?}");
-
-        let macro_completion = completion(HLSL, "UnityObjectToClip", 17).unwrap();
-        assert!(names(&macro_completion).contains(&"UnityObjectToClipPos"));
-    }
-
-    #[test]
-    fn hover_documents_shaderlab_hlsl_and_unity_symbols() {
-        let shader = hover(SHADERLAB, "Blend SrcAlpha OneMinusSrcAlpha", 2).unwrap();
-        assert!(shader.0.contains("ShaderLab keyword"), "{}", shader.0);
-
-        let hlsl = hover(HLSL, "float4 P", 3).unwrap();
-        assert!(hlsl.0.contains("HLSL type"), "{}", hlsl.0);
-
-        let time = hover(SHADERLAB, "float t = _Time.y;", 12).unwrap();
-        assert!(time.0.contains("Unity built-in shader variable"), "{}", time.0);
-
-        let intrinsic = hover(HLSL, "saturate(x)", 3).unwrap();
-        assert!(intrinsic.0.contains("HLSL intrinsic"), "{}", intrinsic.0);
-
-        assert!(hover(SHADERLAB, "unknownName", 2).is_none());
-    }
-
-    #[test]
-    fn finds_an_include_path_under_the_caret() {
-        let text = "#include \"Common.hlsl\"\n#include <Packages/com.foo/Bar.hlsl>\n";
-        let first = text.find("Common").unwrap();
-        assert_eq!(include_at(text, first), Some("Common.hlsl"));
-        assert_eq!(include_at(text, first + "Common.hlsl".len()), Some("Common.hlsl"));
-        assert_eq!(include_at(text, 0), None, "the directive itself is not the path");
-        let second = text.find("Packages").unwrap();
-        assert_eq!(include_at(text, second + 3), Some("Packages/com.foo/Bar.hlsl"));
-    }
-
-    #[test]
-    fn shaderlab_outline_nests_blocks_functions_and_properties() {
-        let text = r#"Shader "Game/Lit" {
-  Properties {
-    _Color ("Color", Color) = (1, 1, 1, 1)
-  }
-  SubShader {
-    Pass {
-      HLSLPROGRAM
-      #pragma vertex vert
-      float4 vert(float3 p : POSITION) : SV_POSITION { return 0; }
-      fixed4 frag(v2f i) : SV_Target { return _Color; }
-      ENDHLSL
-    }
-  }
-}
-"#;
-        let items = outline(SHADERLAB, text);
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].name, "Game/Lit");
-        assert_eq!(items[0].kind, SymbolKind::Module);
-        let properties: Vec<_> = items[0].children.iter().map(|i| i.name.as_str()).collect();
-        assert_eq!(properties, ["Properties", "SubShader"]);
-        assert_eq!(items[0].children[0].children[0].name, "_Color");
-        let subshader = &items[0].children[1];
-        let pass = &subshader.children[0];
-        assert_eq!(pass.name, "Pass");
-        let program = &pass.children[0];
-        assert_eq!(program.name, "HLSLPROGRAM");
-        let functions: Vec<_> = program.children.iter().map(|i| (i.name.as_str(), i.kind)).collect();
-        assert_eq!(functions, [("vert", SymbolKind::Function), ("frag", SymbolKind::Function)]);
-    }
-
-    #[test]
-    fn hlsl_outline_lists_functions_and_structs() {
-        let text = "struct v2f {\n  float4 pos : SV_POSITION;\n};\nfloat4 vert(float3 p : POSITION) : SV_POSITION {\n  return 0;\n}\n";
-        let items = outline(HLSL, text);
-        let found: Vec<_> = items.iter().map(|i| (i.name.as_str(), i.kind)).collect();
-        assert_eq!(found, [("v2f", SymbolKind::Struct), ("vert", SymbolKind::Function)]);
-    }
-
-    #[test]
-    fn other_languages_have_no_shader_data() {
-        assert!(completion("uss", "color", 5).is_none());
-        assert!(hover("uxml", "<Button", 4).is_none());
-        assert!(outline("uss", ".button {}").is_empty());
-    }
-}

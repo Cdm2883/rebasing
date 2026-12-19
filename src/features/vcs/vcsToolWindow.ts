@@ -5,7 +5,6 @@
  */
 import { lazyComponent } from "@/ui";
 import { registerToolWindow } from "@/workbench/contributions";
-import { useVcs, vcsKindOf } from "./store";
 import { vcsToolWindowIcon, vcsToolWindowTitle } from "./vcsKind";
 
 // One component for every registration: a new title must not remount the window's content.
@@ -14,24 +13,11 @@ const component = lazyComponent<{ id: string }>(() => import("./GitLog").then((m
 });
 const headerContent = lazyComponent<{ id: string }>(() => import("./GitLog").then((m) => m.GitTabs));
 
-/** Registers the tool window and keeps its title and icon on the selected root's system. */
 export function registerVcsToolWindow(): () => void {
-  let kind = vcsKindOf();
-  let unregister = register(kind);
-  const off = useVcs.subscribe(() => {
-    const next = vcsKindOf();
-    if (next === kind) return;
-    kind = next;
-    // The same id replaces the registration in place.
-    unregister = register(kind);
-  });
-  return () => {
-    off();
-    unregister();
-  };
+  return register("git");
 }
 
-function register(kind: ReturnType<typeof vcsKindOf>) {
+function register(kind: "git") {
   return registerToolWindow({
     id: "git",
     title: vcsToolWindowTitle(kind),

@@ -22,8 +22,6 @@ pub struct ProjectInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<ide_workspace::workspace::Workspace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unity: Option<ide_workspace::unity::UnityProjectInfo>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreal: Option<ide_workspace::unreal::UnrealProjectInfo>,
     /// Previous and new keys of the drafts carried by this open request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,7 +72,6 @@ pub fn info(project: &Project) -> ProjectInfo {
         settings,
         root: project.root.clone().into(),
         workspace,
-        unity: ide_workspace::unity::detect(&project.root),
         unreal: ide_workspace::unreal::detect(&project.root),
         carried_untitled: None,
     }
@@ -171,25 +168,7 @@ pub fn settings_removed_theme(host: &Host, window: &str) -> Option<String> {
 
 /// What a changed setting `key` starts or stops right away. Both `settings_set` commands (this
 /// crate's and the desktop's) call it after writing the value.
-pub fn apply_setting(host: &Arc<Host>, window: &str, key: &str) {
-    if key == "mcpServer" || key.starts_with("mcpServer.") {
-        host.mcp.apply(host);
-    }
-    if key == "agents" || key == "agents.automations" || key.starts_with("agents.automations.") {
-        let h = host.clone();
-        host.runtime.spawn_blocking(move || {
-            h.automations.sync_boot_service(&h);
-            h.automations.broadcast_changed(&h);
-        });
-    }
-    if key == "terminal" || key.starts_with("terminal.") {
-        super::term::apply_output_rate(host, window);
-    }
-    if "languages.typescript.watchProblems".starts_with(key)
-        && let Some(watch) = host.project(window).ok().and_then(|p| p.tsc_watch.clone())
-    {
-        watch.apply(&host.runtime);
-    }
+pub fn apply_setting(host: &Arc<Host>, _window: &str, key: &str) {
     if key == "files" || key.starts_with("files.localHistory") {
         for p in host.projects() {
             p.history.set_retention(crate::project::history_retention(&p.settings.effective()));
@@ -387,8 +366,6 @@ fn create_workspace(
     }
     ide_workspace::workspace::Workspace::save(path, name, projects, existing.is_none())?;
     let root = dunce::canonicalize(path)?;
-    // An agent or a phone can have it loaded without a window, or an agent's call be loading it.
-    host.mcp_background.wait_for_open();
     for project in host.projects().iter().filter(|p| p.root == root) {
         project.invalidate_scans();
         refresh_workspace(project);
@@ -524,26 +501,6 @@ pub fn set_settings(
     let Some(mut value) = host.take_settings_sync_password(key, value)? else {
         return Ok(SettingsApplied { settings: settings_get(host, window), project_scope, roots_changed: None });
     };
-    // One canonical spelling per linked POM, including a project outside the opened root.
-    if project_scope
-        && key == "languages.java.maven.linkedProjects"
-        && let Some(project) = current.as_ref()
-        && let Some(list) = value.as_array()
-    {
-        let poms: Vec<String> = list.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect();
-        if poms.len() == list.len() {
-            value = serde_json::json!(ide_build::maven::normalize_linked_poms(&project.root, &poms));
-        }
-    }
-    // Each project's selected Android build variants before the write: a global value changes only
-    // the projects that don't override it.
-    let variants_before: Vec<(std::path::PathBuf, std::collections::BTreeMap<String, String>)> =
-        if crate::android_env::affects_setting(key, "languages.android.buildVariants") {
-            let projects = if project_scope { current.iter().cloned().collect() } else { host.projects() };
-            projects.iter().map(|p| (p.root.clone(), p.settings.effective().languages.android.build_variants)).collect()
-        } else {
-            Vec::new()
-        };
     let settings = match &current {
         Some(p) if project_scope => p.settings.set(scope, key, value)?,
         Some(p) => {
@@ -552,11 +509,8 @@ pub fn set_settings(
         }
         None => host.global_settings.set(SettingsScope::Global, key, value)?,
     };
-    Ok(apply_written(host, current, project_scope, key, settings, variants_before))
+    Ok(apply_written(host, current, project_scope, key, settings))
 }
-
-/// Each project's selected Android build variants: what [`apply_written`] compares them with.
-type VariantsBefore = Vec<(std::path::PathBuf, std::collections::BTreeMap<String, String>)>;
 
 /// Applies `key`, just written to `current`'s project file (`project_scope`) or the user file,
 /// to the open projects; `settings` are the effective settings of `current` (else the global ones).
@@ -566,7 +520,6 @@ fn apply_written(
     project_scope: bool,
     key: &str,
     settings: Settings,
-    variants_before: VariantsBefore,
 ) -> SettingsApplied {
     let is_proxy = key == "proxy" || key.starts_with("proxy.");
     if let Some(p) = &current {
@@ -622,9 +575,6 @@ fn apply_written(
     if key == "ssh" || key.starts_with("ssh.") {
         host.ssh.set_configs(host.global_settings.effective().ssh.configs);
     }
-    if key == "languages" || key == "languages.java" || key.starts_with("languages.java.addedJdks") {
-        host.apply_added_jdks();
-    }
     if key == "vcs" || key == "vcs.git" || key == "vcs.git.executable" {
         host.apply_git_executable();
     }
@@ -636,111 +586,13 @@ fn apply_written(
             }
         });
     }
-    if ["languages", "languages.swift", "languages.swift.xcode"].contains(&key) {
-        // An untrusted project keeps no Xcode of its own (see `xcode_env`).
-        for project in affected().into_iter().filter(|p| p.is_trusted()) {
-            host.runtime.spawn(async move { crate::xcode_env::apply_and_restart(&project).await });
-        }
-    }
-    // A trusted project's Android SDK reaches its children through the project environment; a new
-    // build variant changes the source sets kotlin-lsp / jdtls import.
-    if crate::android_env::is_sdk_key(key) || !variants_before.is_empty() {
-        for project in affected() {
-            let before = variants_before.iter().find(|(root, _)| *root == project.root).map(|(_, v)| v.clone());
-            let key = key.to_owned();
-            host.runtime.spawn(async move {
-                let changed = before.is_some_and(|before| {
-                    let after = project.settings.reload().languages.android.build_variants;
-                    crate::android_env::variants_changed(&key, Some(&before), &after)
-                });
-                if crate::android_env::apply(&project) || changed {
-                    crate::android_env::restart_servers(&project).await;
-                }
-            });
-        }
-    }
-    // `flutter daemon` and DevTools run on the Flutter SDK; the next request starts DevTools again.
-    if ["languages", "languages.flutter", "languages.flutter.sdk"].contains(&key) {
-        for project in affected() {
-            project.flutter.sdk_changed();
-            project.devtools.stop();
-        }
-    }
     if is_proxy {
         host.apply_proxy();
     }
-    if !project_scope && (key == "agents" || key == "agents.idleReleaseMinutes") {
-        host.notify_agent_idle_release_changed();
-    }
-    if key == "agents" || key == "agents.mcpServers" || key.starts_with("agents.mcpServers.") {
-        for project in affected() {
-            project.agents.notify_mcp_servers_changed();
-        }
-    }
-    // A skill, memory, or agent-plugin policy change re-resolves the modes; an idle session restarts to pick them up.
-    if key == "agents"
-        || key == "agents.skills"
-        || key.starts_with("agents.skills.")
-        || key == "agents.memory"
-        || key.starts_with("agents.memory.")
-        || key == "agents.plugins"
-        || key.starts_with("agents.plugins.")
-    {
-        for project in affected() {
-            project.agents.notify_mcp_servers_changed();
-        }
-    }
-    // A new interpreter / toolchain / server executable restarts the language servers it affects.
-    // So do inspections that are compiler options (`ide-sdk` `configure_java_compiler`).
-    let code_style = key == "editor"
-        || key == "editor.codeStyle"
-        || key.starts_with("editor.codeStyle.")
-        || key == "editor.inlay"
-        || key.starts_with("editor.inlay.")
-        // The project encoding is java-analyzer's `encoding`.
-        || key == "editor.encodings"
-        || key == "editor.encodings.project"
-        || key == "inspections"
-        || key.starts_with("inspections.")
-        || key == "files"
-        || key == "files.composeFileOverrides"
-        || key.starts_with("files.composeFileOverrides.")
-        // JSON Schema Mappings reach the JSON and YAML servers as settings.
-        || key == "jsonSchemas"
-        || key.starts_with("jsonSchemas.");
-    let toolchain = ["languages", "tools", "languageServers", "projectStructure"]
-        .iter()
-        .any(|k| key == *k || key.starts_with(&format!("{k}.")));
-    // Changing the UI language restarts running language servers so they re-initialize with the new locale.
-    let appearance_locale = key == "appearance" || key == "appearance.locale";
-    // A run target chosen as the Python interpreter (or changed) needs a snapshot of its libraries.
-    if ["languages", "languages.python", "languages.python.interpreter", "runTargets"].contains(&key) {
-        for project in affected() {
-            crate::ops::sdk::container_python::ensure(host, &project);
-        }
-    }
-    // Code style only reaches servers as settings (e.g. jdtls' formatter profile); builds don't depend on it.
-    if code_style || toolchain || appearance_locale {
-        for project in affected() {
-            if (toolchain || appearance_locale)
-                && let Some(bridge) = &project.kotlin_bridge
-            {
-                bridge.schedule();
-            }
-            let lsp = project.lsp.clone();
-            host.runtime.spawn(async move { lsp.reconfigure().await });
-        }
-    }
     let roots_changed = key == "projectStructure"
         || key.starts_with("projectStructure.")
-        || "languages.java.maven.autoDiscover".starts_with(key)
-        || "languages.java.maven.unlinkedProjects".starts_with(key)
-        || "languages.java.maven.linkedProjects".starts_with(key)
-        || "languages.java.gradle.linkedProjects".starts_with(key)
-        // The selected Android build variants decide which source sets are roots.
-        || crate::android_env::affects_setting(key, "languages.android.buildVariants")
-        // The linked sbt builds decide the index scope and the watchers.
-        || "languages.sbt.linkedProjects".starts_with(key);
+        || key == "languages.python"
+        || key == "languages.python.interpreter";
     // Content roots and excludes (files.exclude, ignored names, excluded folders) reach the
     // index and the watchers without reopening the project (the rescan runs in the background).
     if roots_changed || key == "files" || key.starts_with("files.") {
@@ -814,12 +666,7 @@ fn apply_project_settings_file(host: &Arc<Host>, project: &Arc<Project>) {
     let changed: Vec<&String> =
         new.iter().filter(|(key, value)| old.get(*key) != Some(value)).map(|(k, _)| k).collect();
     for key in changed {
-        let variants_before = if crate::android_env::affects_setting(key, "languages.android.buildVariants") {
-            vec![(project.root.clone(), before.languages.android.build_variants.clone())]
-        } else {
-            Vec::new()
-        };
-        let applied = apply_written(host, Some(project.clone()), true, key, after.clone(), variants_before);
+        let applied = apply_written(host, Some(project.clone()), true, key, after.clone());
         if let Some(window) = project.views.windows().first() {
             apply_setting(host, window, key);
         }
@@ -834,11 +681,6 @@ fn apply_project_settings_file(host: &Arc<Host>, project: &Arc<Project>) {
 /// `settings_set` applies `projectStructure`: language servers, index scope, the windows' roots.
 pub(crate) fn apply_contributed_structure(host: &Host, project: &Arc<Project>) {
     project.invalidate_scans();
-    if let Some(bridge) = &project.kotlin_bridge {
-        bridge.schedule();
-    }
-    let lsp = project.lsp.clone();
-    host.runtime.spawn(async move { lsp.reconfigure().await });
     let project = project.clone();
     host.runtime.spawn_blocking(move || {
         project.refresh_index_scope();
@@ -986,89 +828,3 @@ ide_command::domain!(
     workspace_update,
 );
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn settings_warnings_are_claimed_once_across_windows() {
-        let tmp = tempfile::tempdir().unwrap();
-        let config = crate::HostConfig::for_test(tmp.path());
-        std::fs::create_dir_all(&config.config_dir).unwrap();
-        std::fs::write(config.config_dir.join("settings.toml"), "terminal.maxFps = 30").unwrap();
-        let host = Arc::new(Host::new(config));
-        assert_eq!(settings_take_warnings(&host, "main").unwrap().len(), 1);
-        assert!(settings_take_warnings(&host, "other").unwrap().is_empty());
-        for name in ["one", "two"] {
-            let root = tmp.path().join(name);
-            std::fs::create_dir_all(root.join(".openidea")).unwrap();
-            std::fs::write(root.join(".openidea/settings.toml"), "editor.tabSize = false").unwrap();
-            open_project(&host, "main", root).await.unwrap();
-            let warnings = settings_take_warnings(&host, "main").unwrap();
-            assert_eq!(warnings.len(), 1);
-            assert_eq!(warnings[0].scope, SettingsScope::Project);
-            assert!(settings_take_warnings(&host, "main").unwrap().is_empty());
-            close_project(&host, "main");
-        }
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn agent_idle_release_setting_updates_project_agents_and_is_global_only() {
-        let tmp = tempfile::tempdir().unwrap();
-        let config = crate::HostConfig::for_test(tmp.path());
-        std::fs::create_dir_all(&config.config_dir).unwrap();
-        let root1 = tmp.path().join("proj1");
-        let root2 = tmp.path().join("proj2");
-        std::fs::create_dir_all(&root1).unwrap();
-        std::fs::create_dir_all(&root2).unwrap();
-        let host = Arc::new(Host::new(config));
-        open_project(&host, "main", root1.clone()).await.unwrap();
-        open_project(&host, "second", root2).await.unwrap();
-
-        let project1 = host.project("main").unwrap();
-        let project2 = host.project("second").unwrap();
-        assert_eq!(project1.agents.idle_release_delay(), Some(std::time::Duration::from_secs(5 * 60)));
-        assert_eq!(project2.agents.idle_release_delay(), Some(std::time::Duration::from_secs(5 * 60)));
-
-        // Project scope is rejected (USER_ONLY).
-        assert!(
-            settings_set(&host, "main", SettingsScope::Project, "agents.idleReleaseMinutes".into(), "0".into())
-                .is_err()
-        );
-        assert_eq!(project1.agents.idle_release_delay(), Some(std::time::Duration::from_secs(5 * 60)));
-
-        // Global scope updates every open project window immediately, including 0 (off) and clamping.
-        settings_set(&host, "main", SettingsScope::Global, "agents.idleReleaseMinutes".into(), "0".into()).unwrap();
-        assert_eq!(project1.agents.idle_release_delay(), None);
-        assert_eq!(project2.agents.idle_release_delay(), None);
-
-        settings_set(&host, "main", SettingsScope::Global, "agents.idleReleaseMinutes".into(), "30".into()).unwrap();
-        assert_eq!(project1.agents.idle_release_delay(), Some(std::time::Duration::from_secs(30 * 60)));
-        assert_eq!(project2.agents.idle_release_delay(), Some(std::time::Duration::from_secs(30 * 60)));
-
-        settings_set(&host, "main", SettingsScope::Global, "agents.idleReleaseMinutes".into(), "5000".into()).unwrap();
-        assert_eq!(project1.agents.idle_release_delay(), Some(std::time::Duration::from_secs(1440 * 60)));
-        assert_eq!(project2.agents.idle_release_delay(), Some(std::time::Duration::from_secs(1440 * 60)));
-
-        // Headless and chat automation managers also pick up global changes and survive adoption into a window.
-        let headless_root = tmp.path().join("headless");
-        std::fs::create_dir_all(&headless_root).unwrap();
-        let headless_mgr = host.automations.test_headless_agents(&host, &headless_root).unwrap();
-        let chat_mgr = host.automations.test_chat_agents(&host).unwrap();
-        assert_eq!(headless_mgr.idle_release_delay(), Some(std::time::Duration::from_secs(1440 * 60)));
-        assert_eq!(chat_mgr.idle_release_delay(), Some(std::time::Duration::from_secs(1440 * 60)));
-        settings_set(&host, "main", SettingsScope::Global, "agents.idleReleaseMinutes".into(), "15".into()).unwrap();
-        assert_eq!(headless_mgr.idle_release_delay(), Some(std::time::Duration::from_secs(15 * 60)));
-        assert_eq!(chat_mgr.idle_release_delay(), Some(std::time::Duration::from_secs(15 * 60)));
-
-        open_project(&host, "third", headless_root).await.unwrap();
-        let project3 = host.project("third").unwrap();
-        assert_eq!(project3.agents.idle_release_delay(), Some(std::time::Duration::from_secs(15 * 60)));
-        settings_set(&host, "main", SettingsScope::Global, "agents.idleReleaseMinutes".into(), "0".into()).unwrap();
-        assert_eq!(project3.agents.idle_release_delay(), None);
-
-        close_project(&host, "third");
-        close_project(&host, "second");
-        close_project(&host, "main");
-    }
-}

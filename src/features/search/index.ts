@@ -1,7 +1,7 @@
 /**
  * Search & navigation: Search Everywhere (⇧⇧ and the Go to … choosers),
  * Recent Files / Recent Locations, Find / Replace in Files + the Find tool
- * window, the Structure tool window + File Structure popup, and bookmarks.
+ * window, Find / Replace in Files and bookmarks.
  */
 import { EditorView } from "@codemirror/view";
 import { lazyComponent, lazyWhen } from "@/ui";
@@ -43,7 +43,6 @@ import {
   useBookmarksHeaderMenu,
 } from "./bookmarks/store";
 import { openLocation } from "./common/open";
-import { maybeToolWindowService } from "./common/services";
 import { installTracking, resetTracking } from "./common/tracking";
 import { hideSearchEverywhere, showSearchEverywhere, useSearchEverywhere } from "./everywhere/store";
 import { canExportFind, exportFindToTextFile } from "./find/findExport";
@@ -58,8 +57,6 @@ import {
   useFindWindow,
 } from "./find/windowStore";
 import { cycleSwitcher, hideRecentPopup, showRecentPopup, useRecentPopup } from "./recent/store";
-import { useFileStructurePopup } from "./structure/popupStore";
-import { useOutline, useStructureHeaderMenu, useStructureOptions } from "./structure/store";
 import { tx } from "@/platform/i18n";
 
 async function removeMissingBookmarks(removed: readonly string[]) {
@@ -138,15 +135,13 @@ function selectionDescription(): string | null {
   return text || null;
 }
 
-type PopupKind = "everywhere" | "recent" | "find" | "fileStructure" | "bookmarks";
+type PopupKind = "everywhere" | "recent" | "find" | "bookmarks";
 
 function closeAllPopups(except?: PopupKind) {
   if (except !== "bookmarks") useBookmarkPopups.setState({ chooser: null, list: false });
   if (except !== "everywhere") hideSearchEverywhere();
   if (except !== "recent") hideRecentPopup();
   if (except !== "find") hideFindPopup();
-  if (except !== "fileStructure" && useFileStructurePopup.getState().open)
-    useFileStructurePopup.setState({ open: false });
 }
 
 function lineText(path: string, line: number): string {
@@ -185,7 +180,6 @@ function jumpBookmark(dir: 1 | -1) {
 const useEverywhereOpen = () => useSearchEverywhere((s) => s.open);
 const useRecentOpen = () => useRecentPopup((s) => s.open !== null);
 const useFindOpen = () => useFindPopup((s) => s.open);
-const useFileStructureOpen = () => useFileStructurePopup((s) => s.open);
 
 export function activate(): void | (() => void) {
   const se = (tab: Parameters<typeof showSearchEverywhere>[0]) => () => {
@@ -241,34 +235,12 @@ export function activate(): void | (() => void) {
       }),
     }),
     registerOverlay({ id: "search.scopes", component: ScopesDialogOverlay }),
-    registerOverlay({
-      id: "search.fileStructure",
-      component: lazyWhen(
-        useFileStructureOpen,
-        () => import("./structure/StructureView").then((m) => m.FileStructureOverlay),
-        { prefetch: true },
-      ),
-    }),
     registerOverlay({ id: "search.bookmarks", component: BookmarkPopupsOverlay }),
 
-    registerToolWindow({
-      id: "structure",
-      title: "Structure",
-      icon: "toolwindow-structure",
-      anchor: "left",
-      // Left Bottom (split), as in IDEA: shows below Project.
-      secondary: true,
-      order: 20,
-      component: lazyComponent(() => import("./structure/StructureView").then((m) => m.StructureView)),
-      headerActions: lazyComponent(() => import("./structure/StructureView").then((m) => m.StructureHeaderActions)),
-      headerMenu: useStructureHeaderMenu,
-      plainTitle: true,
-    }),
     registerToolWindow({
       id: "bookmarks",
       title: "Bookmarks",
       icon: "toolwindow-bookmarks",
-      // Left Bottom (split) with Structure, as in IDEA.
       anchor: "left",
       secondary: true,
       order: 30,
@@ -296,21 +268,6 @@ export function activate(): void | (() => void) {
       order: 50,
       extensions: (ctx) =>
         bookmarkGutter(ctx.path, (line) => void executeAction("navigate.toggleBookmark", { path: ctx.path, line })),
-    }),
-    registerMenuGroup({
-      // Select In › Structure: the Structure tool window follows the active editor.
-      id: "search.structure.selectIn",
-      menus: ["selectIn"],
-      items: (_menu, { paths: [path] }) =>
-        path && activeEditor()?.ctx.path === path
-          ? [
-              {
-                label: "Structure",
-                icon: "toolwindow-structure",
-                run: () => maybeToolWindowService()?.show("structure", true),
-              },
-            ]
-          : [],
     }),
     registerMenuGroup({
       id: "search.bookmarks",
@@ -531,23 +488,6 @@ export function activate(): void | (() => void) {
         when: "findPopupOpen",
         run: () => void runFindPopupCommand(command),
       })),
-      {
-        id: "navigate.fileStructure",
-        title: "File Structure",
-        category: "Navigate",
-        icon: "structure",
-        keywords: ["outline", "members"],
-        run: () => {
-          // Pressed again, IDEA toggles "Show inherited members" (when the server knows supertypes).
-          if (useFileStructurePopup.getState().open) {
-            if (useOutline.getState().inheritedSupported)
-              useStructureOptions.setState((s) => ({ showInherited: !s.showInherited }));
-            return;
-          }
-          closeAllPopups("fileStructure");
-          useFileStructurePopup.setState({ open: true });
-        },
-      },
       {
         id: "navigate.toggleBookmark",
         title: "Toggle Bookmark",

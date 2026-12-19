@@ -15,19 +15,13 @@ import {
   type DocumentEncoding,
   type DocumentInfo,
   type DocumentLanguage,
-  type FoldRange,
   type IdeEvent,
   type LanguageInfo_Serialize,
   type LineEnding,
-  type OutlineItem,
-  type Range,
-  type SyntaxHighlights,
   type TextChange,
 } from "@/platform/ipc";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-import { EditorState } from "@codemirror/state";
-import { customRegions } from "./cm/regions";
 
 export type LanguageInfo = LanguageInfo_Serialize;
 
@@ -66,11 +60,6 @@ export interface DocBackend {
   rememberEncoding?(doc: DocId): Promise<void>;
   /** Adds or removes the BOM on a UTF-8 document; the change is written on save. */
   setBom(doc: DocId, hasBom: boolean): Promise<DocumentEncoding>;
-  outline(doc: DocId): Promise<OutlineItem[]>;
-  folding(doc: DocId): Promise<FoldRange[]>;
-  /** Tree-sitter highlighting, for languages without a CodeMirror mode. */
-  highlights(doc: DocId): Promise<SyntaxHighlights>;
-  selectionRanges(doc: DocId, offset: number): Promise<Range[]>;
   languages(): Promise<LanguageInfo[]>;
   /**
    * The language and `DocumentInfo.uiMode` a file opens with, without opening it (previews,
@@ -119,10 +108,6 @@ export const ipcBackend: DocBackend = {
   setEncoding: (doc, encoding, reload) => call(commands.docSetEncoding(doc, encoding, reload)),
   rememberEncoding: async (doc) => void (await call(commands.docRememberEncoding(doc))),
   setBom: (doc, hasBom) => call(commands.docSetBom(doc, hasBom)),
-  outline: (doc) => call(commands.docOutline(doc)),
-  folding: (doc) => call(commands.docFolding(doc)),
-  highlights: (doc) => call(commands.docHighlights(doc)),
-  selectionRanges: (doc, offset) => call(commands.docSelectionRanges(doc, offset)),
   languages: () => commands.languages(),
   languageOf: (path, firstLine) => call(commands.docLanguage(path, firstLine ?? null)),
   onPatched: (h) => onIdeEvent("docPatched", (e) => h(e)),
@@ -674,90 +659,6 @@ export function createMemoryBackend(files: Record<string, string> = {}): MemoryB
       d.hasBom = hasBom;
       setDirty(d, before);
       return { encoding: "utf-8", hasBom: d.hasBom };
-    },
-    async outline(doc) {
-      // Brace-based outline good enough for the dev shell.
-      const d = get(doc);
-      const posAt = (
-        (index) => (_text: string, offset: number) =>
-          index(offset)
-      )(lineIndex(d.text));
-      const items: OutlineItem[] = [];
-      const re = /\b(class|fun|function|fn|interface|object)\s+([A-Za-z_]\w*)/g;
-      for (let m = re.exec(d.text); m; m = re.exec(d.text)) {
-        const start = posAt(d.text, m.index);
-        const nameStart = posAt(d.text, m.index + m[0].length - m[2]!.length);
-        const open = d.text.indexOf("{", m.index);
-        let end = d.text.length;
-        if (open >= 0) {
-          let depth = 0;
-          for (let i = open; i < d.text.length; i++) {
-            if (d.text[i] === "{") depth++;
-            else if (d.text[i] === "}" && --depth === 0) {
-              end = i + 1;
-              break;
-            }
-          }
-        }
-        const item: OutlineItem = {
-          name: m[1] === "class" || m[1] === "interface" || m[1] === "object" ? m[2]! : `${m[2]}()`,
-          detail: null,
-          kind: m[1] === "class" ? "class" : m[1] === "interface" ? "interface" : "function",
-          range: { start, end: posAt(d.text, end) },
-          selection_range: { start: nameStart, end: { line: nameStart.line, col: nameStart.col + m[2]!.length } },
-          children: [],
-        };
-        const parent = items.findLast(
-          (p) =>
-            (p.range.start.line < start.line ||
-              (p.range.start.line === start.line && p.range.start.col <= start.col)) &&
-            (p.range.end.line > start.line || (p.range.end.line === start.line && p.range.end.col >= start.col)),
-        );
-        if (parent) parent.children.push(item);
-        else items.push(item);
-      }
-      return items;
-    },
-    async highlights() {
-      return { kinds: [], data: [] };
-    },
-    async folding(doc) {
-      const d = get(doc);
-      const info = MEM_LANGUAGES.find((language) => language.id === d.language);
-      const state = EditorState.create({
-        doc: d.text,
-        extensions: EditorState.languageData.of(() => [
-          {
-            commentTokens: {
-              line: info?.lineComment ?? undefined,
-              block: info?.blockComment && { open: info.blockComment[0], close: info.blockComment[1] },
-            },
-          },
-        ]),
-      });
-      const out: FoldRange[] = customRegions(state).map((region) => ({
-        start_line: region.startLine - 1,
-        end_line: region.endLine - 1,
-        kind: "region",
-      }));
-      const seen = new Set(out.map((fold) => fold.start_line));
-      const stack: number[] = [];
-      d.text.split("\n").forEach((line, i) => {
-        for (const ch of line) {
-          if (ch === "{" || ch === "(" || ch === "[") stack.push(i);
-          else if (ch === "}" || ch === ")" || ch === "]") {
-            const s = stack.pop();
-            if (s !== undefined && i > s && !seen.has(s)) {
-              seen.add(s);
-              out.push({ start_line: s, end_line: i, kind: "region" });
-            }
-          }
-        }
-      });
-      return out.sort((a, b) => a.start_line - b.start_line);
-    },
-    async selectionRanges() {
-      return [];
     },
     async languages() {
       return MEM_LANGUAGES;

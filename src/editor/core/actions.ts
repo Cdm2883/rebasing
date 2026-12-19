@@ -26,7 +26,7 @@ import { syntaxTree, toggleFold } from "@codemirror/language";
 import { acceptCompletion, completionStatus, moveCompletionSelection } from "@codemirror/autocomplete";
 import { executeAction, registerActions, type Action, type ActionContext } from "@/platform/actions";
 import { getContext, type ContextKeys } from "@/platform/context";
-import { focusedCellEditor, focusedDiffPane } from "@/editor/api";
+import { activeEditor, focusedCellEditor, focusedDiffPane } from "@/editor/api";
 import { focusedSoftWrapSurface } from "@/workbench/softWrap";
 import { resetSurfaceFontZoom, stepFocusedSurfaceFontZoom, stepSurfaceFontZoomIn } from "@/workbench/contributions";
 import { editorController, useGotoLine, useTabs } from "./controller";
@@ -100,7 +100,7 @@ import { customRegions } from "./cm/regions";
 import { toggleRenderedViewAtCaret } from "./cm/renderedDocs";
 import { enclosingHeaders } from "./cm/stickyScroll";
 import { moveElementLeft, moveElementRight } from "./cm/moveElement";
-import { caretAnchor, openPopup, updatePopup, useLspPopup } from "@/editor/lsp/popupStore";
+import { caretAnchor, openPopup, updatePopup, useLspPopup } from "@/editor/popups/popupStore";
 import { copyPathPopup } from "./copyPathChooser";
 import {
   cursorCodeBlockEnd,
@@ -179,18 +179,8 @@ import { appearanceSwitches, localAppearanceSwitches, toggleAppearance, type App
 import { HIGHLIGHTING_LEVEL_ITEMS } from "./cm/localAppearance";
 import { showContextMenu } from "@/ui";
 import { openNavBarPopup } from "./view/NavBarPopup";
-import {
-  cachedStructureQueries,
-  completeStatementStructural,
-  hasLezerTree,
-  moveStatementStructural,
-  type StructureQueries,
-} from "./cm/structural";
 import type { DocModel } from "./model/document";
-import { structure } from "@/editor/structure";
 import { tx } from "@/platform/i18n";
-import { lspRequest } from "@/editor/lsp/lsp";
-import { readFileLines, withDocument } from "@/editor/lsp/files";
 import { pathToCopy } from "@/platform/copyPath";
 import { shortcutLabel } from "@/platform/keymap";
 
@@ -461,21 +451,8 @@ export function reusableChain(
 const chains = new WeakMap<EditorSlot, BackendChain>();
 
 /** Backend candidates around `current` (the cached chain for repeated extends of one range). */
-async function backendCandidates(slot: EditorSlot, current: SimpleRange, cache: boolean): Promise<SimpleRange[]> {
-  const model = slot.model;
-  const cached = cache ? reusableChain(chains.get(slot), model.changeCounter, current) : null;
-  if (cached) return cached;
-  try {
-    await model.sync.whenIdle();
-    const counter = model.changeCounter;
-    const ranges = await model.manager.backend.selectionRanges(model.doc, current.from);
-    if (counter !== model.changeCounter || !slot.view) return [];
-    const candidates = rangesFromBackend(slot.view.state, ranges);
-    if (cache) chains.set(slot, { counter, pos: current.from, ranges: candidates });
-    return candidates;
-  } catch {
-    return []; // fall back to the syntax tree
-  }
+async function backendCandidates(_slot: EditorSlot, _current: SimpleRange, _cache: boolean): Promise<SimpleRange[]> {
+  return [];
 }
 
 async function extend(slot: EditorSlot) {
@@ -531,82 +508,18 @@ function shrink(slot: EditorSlot) {
   });
 }
 
-// --- structural editing without a Lezer tree ------------------------------------------
-
-const structureQueries = new WeakMap<DocModel, StructureQueries>();
-
-function queriesFor(model: DocModel): StructureQueries {
-  let q = structureQueries.get(model);
-  if (!q) {
-    q = cachedStructureQueries({
-      stamp: () => model.changeCounter,
-      synced: () => model.sync.whenIdle(),
-      fetchRanges: (pos) => structure.structuralRanges(model.doc, pos),
-      fetchErrors: () => structure.syntaxErrors(model.doc),
-    });
-    structureQueries.set(model, q);
-  }
-  return q;
-}
-
-async function hasStructure(language: string): Promise<boolean> {
-  try {
-    return (await structure.support(language)).tree;
-  } catch {
-    return false;
-  }
-}
-
-/** Structural edits wait for the backend: run them in order so a quick ⇧⌘↑⇧⌘↑ moves twice. */
-const editQueue = new WeakMap<EditorSlot, Promise<void>>();
-
-function queueEdit(slot: EditorSlot, step: () => Promise<unknown>) {
-  const next = (editQueue.get(slot) ?? Promise.resolve()).then(step).then(
-    () => {},
-    (e: unknown) => console.warn("structural edit failed", e),
-  );
-  editQueue.set(slot, next);
-  return next;
-}
-
-/** Move Statement: the Lezer tree where there is one, else the tree-sitter structure, else the line. */
+/** Move Statement: the Lezer tree where there is one, else the line. */
 function moveStatement(view: EditorView, slot: EditorSlot, up: boolean) {
   const sel = view.state.selection;
-  if (hasLezerTree(view.state) || sel.ranges.length > 1 || !sel.main.empty) {
-    return up ? moveStatementUp(view) : moveStatementDown(view);
-  }
-  void queueEdit(slot, async () => {
-    const v = slot.view;
-    if (!v) return;
-    const language = slot.model.getMeta().language;
-    if ((await hasStructure(language)) && (await moveStatementStructural(v, up, queriesFor(slot.model))) !== "fallback")
-      return;
-    if (slot.view === v) (up ? moveLineUp : moveLineDown)(v);
-  });
+  if (sel.ranges.length > 1 || !sel.main.empty) return up ? moveStatementUp(view) : moveStatementDown(view);
+  (up ? moveStatementUp : moveStatementDown)(view);
 }
 
-/**
- * Complete Current Statement: tree-sitter knows what is missing where (and
- * which multi-line statement the caret is in) for stream-mode languages, and
- * places Java's `;` better than the line heuristics; the heuristics finish the line.
- * With the completion lookup open, its selected item is inserted first (IDEA).
- */
+/** Complete Current Statement: line heuristics; with the completion lookup open, its item first. */
 function completeCurrentStatement(view: EditorView, slot: EditorSlot) {
   if (completionStatus(view.state) === "active") acceptCompletion(view);
   const language = slot.model.getMeta().language;
-  const sel = view.state.selection;
-  if ((hasLezerTree(view.state) && language !== "java") || sel.ranges.length > 1)
-    return completeStatement(language)(view);
-  void queueEdit(slot, async () => {
-    const v = slot.view;
-    if (!v || v.state.readOnly) return;
-    if (
-      (await hasStructure(language)) &&
-      (await completeStatementStructural(v, language, queriesFor(slot.model))) !== "fallback"
-    )
-      return;
-    if (slot.view === v) completeStatement(language)(v);
-  });
+  completeStatement(language)(view);
 }
 
 /**
@@ -732,34 +645,6 @@ async function resolveReference(view: EditorView, slot: EditorSlot): Promise<str
         chain: localChain.map(declaredName),
         line: position.number - 1,
       });
-    } else {
-      try {
-        const targets = await lspRequest(() =>
-          commands.lspGoto(meta.doc, { line: position.number - 1, col: offset - position.from }, "definition", true),
-        );
-        if (targets.length === 1) {
-          const target = targets[0]!;
-          const [outline, lines] = await Promise.all([
-            withDocument(target.path, (doc) => call(commands.docOutline(doc))),
-            readFileLines(target.path),
-          ]);
-          const pos = target.range.start;
-          const chain = declarationChain(outline, pos.line, pos.col).filter((item) => item.kind !== "package");
-          const symbol = chain.at(-1);
-          if (symbol && ["function", "method", "constructor"].includes(symbol.kind) && lines) {
-            reference = qualifiedReference({
-              language: meta.language,
-              path: target.path,
-              root,
-              text: lines.join("\n"),
-              chain: chain.map(declaredName),
-              line: pos.line,
-            });
-          }
-        }
-      } catch {
-        // No unambiguous definition is available; copy the current location.
-      }
     }
   }
   return reference;
@@ -1264,6 +1149,17 @@ export function registerEditorActions(): () => void {
         keywords: ["hippie", "complete word", "dabbrev"],
       },
     ),
+    {
+      id: "editor.showHint",
+      title: "Show Editor Hint",
+      hidden: true,
+      description: "Shows `{ text, tone? }` as a transient hint at the caret of the active editor.",
+      run: ({ arg }) => {
+        const view = activeEditor()?.view;
+        const a = (arg ?? {}) as { text?: string; tone?: "info" | "warning" | "error"; data?: Record<string, string> };
+        if (view && a.text) void import("@/editor/hint").then((m) => m.showHint(view, a.text!, { tone: a.tone, data: a.data }));
+      },
+    },
     {
       id: "editor.copyReference",
       title: "Copy Reference",

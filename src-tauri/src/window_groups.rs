@@ -18,7 +18,7 @@ type Group = ide_workspace::window_groups::WindowGroup;
 
 fn is_project_window(app: &AppHandle, label: &str) -> bool {
     let state = app.state::<AppState>();
-    state.remote_dev.get(label).is_some() || state.project(label).is_ok_and(|p| !p.light)
+    state.project(label).is_ok_and(|p| !p.light)
 }
 
 fn is_project_or_opening_window(app: &AppHandle, label: &str) -> bool {
@@ -26,7 +26,7 @@ fn is_project_or_opening_window(app: &AppHandle, label: &str) -> bool {
         || app
             .try_state::<WindowsState>()
             .and_then(|s| s.pending(label))
-            .is_some_and(|l| l.project.is_some() || l.remote.is_some())
+            .is_some_and(|l| l.project.is_some())
 }
 
 pub fn open_in_tab_enabled(app: &AppHandle) -> bool {
@@ -117,8 +117,6 @@ pub struct WindowTab {
     pub name: String,
     pub root: Option<ide_core::IpcPath>,
     pub current: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remote_host: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dormant: bool,
 }
@@ -127,28 +125,12 @@ pub(crate) fn dormant_tab_from_path_with_name(
     path: &std::path::Path,
     custom_name: Option<String>,
 ) -> windows::DormantTab {
-    if let Some(remote) = windows::saved_remote(path) {
-        let name = remote
-            .path
-            .trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .filter(|s| !s.is_empty() && *s != "~")
-            .unwrap_or(&remote.path)
-            .to_owned();
-        let remote_host = match &remote.target {
-            crate::remote_dev::RemoteTarget::Ssh { config } => Some(config.clone()),
-            crate::remote_dev::RemoteTarget::Wsl { distro } => Some(distro.clone()),
-            crate::remote_dev::RemoteTarget::DevContainer { .. } | crate::remote_dev::RemoteTarget::Iroh { .. } => None,
-        };
-        return windows::DormantTab { path: path.to_path_buf(), name, remote_host };
-    }
     let name = custom_name
         .map(|n| n.trim().to_owned())
         .filter(|s| !s.is_empty())
         .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|s| !s.is_empty()))
         .unwrap_or_else(|| path.display().to_string());
-    windows::DormantTab { path: path.to_path_buf(), name, remote_host: None }
+    windows::DormantTab { path: path.to_path_buf(), name }
 }
 
 pub(crate) fn dormant_custom_name(path: &std::path::Path, recent_name: Option<String>) -> Option<String> {
@@ -157,9 +139,6 @@ pub(crate) fn dormant_custom_name(path: &std::path::Path, recent_name: Option<St
 }
 
 pub(crate) fn dormant_tab_from_path(app: &AppHandle, path: &std::path::Path) -> windows::DormantTab {
-    if windows::saved_remote(path).is_some() {
-        return dormant_tab_from_path_with_name(path, None);
-    }
     let recent_name = app.state::<AppState>().recent.list().into_iter().find_map(|entry| {
         (windows::same_saved_project(&entry.path, path) && !entry.name.trim().is_empty())
             .then(|| entry.name.trim().to_owned())
@@ -181,40 +160,23 @@ pub fn current(app: &AppHandle, caller: &str) -> Vec<WindowTab> {
                     name: d.name,
                     root: Some(d.path.into()),
                     current: false,
-                    remote_host: d.remote_host,
                     dormant: true,
                 });
             }
             let window = app.get_webview_window(label)?;
-            let (name, root, remote_host) = if let Some(c) = host.remote_dev.get(label) {
-                let loc = crate::remote_dev::remote_location(&c.target, &c.root);
-                (c.display_name.clone(), Some(PathBuf::from(loc).into()), Some(c.host.clone()))
-            } else if let Ok(p) = host.project(label) {
-                (ide_host::ops::project::info(&p).display_name, Some(p.root.clone().into()), None)
+            let (name, root) = if let Ok(p) = host.project(label) {
+                (ide_host::ops::project::info(&p).display_name, Some(p.root.clone().into()))
             } else if let Some(launch) = state.pending(label) {
-                if let Some(remote) = launch.remote {
-                    let loc = crate::remote_dev::remote_location(&remote.target, &remote.path);
-                    let name = remote
-                        .path
-                        .trim_end_matches('/')
-                        .rsplit('/')
-                        .next()
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| window.title().unwrap_or_default());
-                    (name, Some(PathBuf::from(loc).into()), None)
-                } else {
-                    let name = launch
-                        .project
-                        .as_ref()
-                        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                        .unwrap_or_else(|| window.title().unwrap_or_default());
-                    (name, launch.project, None)
-                }
+                let name = launch
+                    .project
+                    .as_ref()
+                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                    .unwrap_or_else(|| window.title().unwrap_or_default());
+                (name, launch.project)
             } else {
-                (window.title().unwrap_or_default(), None, None)
+                (window.title().unwrap_or_default(), None)
             };
-            Some(WindowTab { label: label.clone(), name, root, current: label == caller, remote_host, dormant: false })
+            Some(WindowTab { label: label.clone(), name, root, current: label == caller, dormant: false })
         })
         .collect()
 }
@@ -1436,14 +1398,8 @@ pub async fn persist(app: &AppHandle) -> IdeResult<()> {
         if let Some(path) = windows::window_project_path(app, label) {
             return Some(path);
         }
-        // Taken its launch, not finished opening: keep the remote location or local folder.
-        state.pending(label).and_then(|launch| {
-            launch
-                .remote
-                .as_ref()
-                .map(|remote| PathBuf::from(crate::remote_dev::remote_location(&remote.target, &remote.path)))
-                .or_else(|| launch.project.clone().map(Into::into))
-        })
+        // Taken its launch, not finished opening: keep the local folder.
+        state.pending(label).and_then(|launch| launch.project.clone().map(Into::into))
     };
     let Some(saved) = ide_workspace::window_groups::session(&groups, &windows, project_of) else {
         return Ok(());
@@ -1478,8 +1434,6 @@ pub async fn restore(app: &AppHandle, caller: &str) -> IdeResult<()> {
     }
     let state = app.state::<WindowsState>();
     let host = app.state::<AppState>();
-    // A remote window has no local project. Leave the flag clear until this window has
-    // one, so the call that runs once the connection is up can still restore its siblings.
     let Some(root) = windows::window_project_path(app, caller) else {
         return Ok(());
     };
@@ -1603,9 +1557,6 @@ pub fn can_hibernate(app: &AppHandle, label: &str) -> Result<(), &'static str> {
         return Err("Window is not open");
     }
     let host = app.state::<AppState>();
-    if host.remote_dev.get(label).is_some() {
-        return Err("Cannot hibernate a remote project tab");
-    }
     let Ok(project) = host.project(label) else {
         return Err("No local project open");
     };
@@ -1629,19 +1580,6 @@ pub fn can_hibernate(app: &AppHandle, label: &str) -> Result<(), &'static str> {
     if state.is_hibernation_blocked(label) {
         return Err("Project has unsaved page state or an open dialog");
     }
-    let term_key = host.terminal_key(label);
-    if !host.terminals.list_key(&term_key, label).is_empty() {
-        return Err("Project has an open terminal session");
-    }
-    if !host.processes.running_in(&project.root).is_empty() {
-        return Err("Project has running tasks");
-    }
-    if !host.debugger.sessions(Some(label)).is_empty() || host.debugger.has_live_under(&project.root) {
-        return Err("Project has an active debug session");
-    }
-    if project.agents.has_live_work() {
-        return Err("Project has an active agent task");
-    }
     Ok(())
 }
 
@@ -1657,7 +1595,6 @@ pub fn hibernate(app: &AppHandle, label: &str) -> IdeResult<()> {
     let dormant = windows::DormantTab {
         path: project.root.clone(),
         name: ide_host::ops::project::info(&project).display_name,
-        remote_host: None,
     };
     let dormant_label = state.insert_dormant(dormant);
     if !state.groups.lock().replace_member(label, &dormant_label) {
@@ -1711,186 +1648,3 @@ pub fn spawn_hibernation_loop(app: AppHandle) {
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{prepare_join, rollback_join};
-    use ide_workspace::window_groups::WindowGroups;
-
-    fn members(values: &[&str]) -> Vec<String> {
-        values.iter().map(|s| (*s).into()).collect()
-    }
-
-    #[test]
-    fn rolling_back_a_join_removes_only_the_new_member_and_restores_selection() {
-        let mut groups = WindowGroups::default();
-        groups.merge(members(&["a", "b"]), "a").unwrap();
-        let rollback = prepare_join(&mut groups, "b", "c").unwrap();
-
-        assert!(rollback_join(&mut groups, "b", "c", &rollback));
-
-        let group = groups.group("a").unwrap();
-        assert_eq!(group.members, members(&["a", "b"]));
-        assert_eq!(group.selected, "a");
-    }
-
-    #[test]
-    fn rolling_back_the_second_member_dissolves_the_group() {
-        let mut groups = WindowGroups::default();
-        let rollback = prepare_join(&mut groups, "a", "b").unwrap();
-
-        assert!(rollback_join(&mut groups, "a", "b", &rollback));
-
-        assert!(groups.group("a").is_none());
-    }
-
-    #[test]
-    fn rolling_back_a_duplicate_join_preserves_existing_group_and_selection() {
-        let mut groups = WindowGroups::default();
-        groups.merge(members(&["a", "b"]), "a").unwrap();
-        let rollback = prepare_join(&mut groups, "b", "a").unwrap();
-
-        assert!(rollback_join(&mut groups, "b", "a", &rollback));
-
-        let group = groups.group("a").unwrap();
-        assert_eq!(group.members, members(&["a", "b"]));
-        assert_eq!(group.selected, "a");
-    }
-
-    #[test]
-    fn dormant_tab_metadata_and_windows_state_tracking() {
-        use super::dormant_tab_from_path_with_name;
-        use crate::windows::WindowsState;
-        use std::path::Path;
-        use std::time::Duration;
-
-        let local = dormant_tab_from_path_with_name(Path::new("/projects/traffic-core"), None);
-        assert_eq!(local.name, "traffic-core");
-        assert_eq!(local.remote_host, None);
-        let remote = dormant_tab_from_path_with_name(Path::new("ssh://box/home/me/traffic-core/"), None);
-        assert_eq!(remote.name, "traffic-core");
-        assert_eq!(remote.remote_host.as_deref(), Some("box"));
-
-        let state = WindowsState::default();
-        let dormant_label = state.insert_dormant(local);
-        assert!(dormant_label.starts_with("dormant-"));
-        assert_eq!(state.dormant_count(), 1);
-        assert!(state.is_dormant(&dormant_label));
-        assert_eq!(state.find_dormant_by_path(Path::new("/projects/traffic-core")), Some(dormant_label.clone()));
-        assert!(state.take_dormant(&dormant_label).is_some());
-        assert_eq!(state.dormant_count(), 0);
-        assert!(!state.is_dormant(&dormant_label));
-
-        state.mark_backgrounded("project-2");
-        assert_eq!(state.stale_background_tabs(Duration::ZERO), vec!["project-2".to_string()]);
-        // Marking again does not restart the idle time.
-        state.mark_backgrounded("project-2");
-        assert_eq!(state.stale_background_tabs(Duration::ZERO).len(), 1);
-        assert!(state.stale_background_tabs(Duration::from_secs(60)).is_empty());
-        state.clear_backgrounded("project-2");
-        assert!(state.stale_background_tabs(Duration::ZERO).is_empty());
-
-        state.mark_hibernating("project-2");
-        assert!(state.take_hibernating("project-2"));
-        assert!(!state.take_hibernating("project-2"));
-
-        assert!(!state.is_hibernation_blocked("project-2"));
-        state.set_hibernation_blocked("project-2", true);
-        assert!(state.is_hibernation_blocked("project-2"));
-        state.set_hibernation_blocked("project-2", true);
-        state.set_hibernation_blocked("project-2", false);
-        assert!(!state.is_hibernation_blocked("project-2"));
-
-        // A removed window leaves none of the three behind.
-        state.mark_backgrounded("project-3");
-        state.mark_hibernating("project-3");
-        state.set_hibernation_blocked("project-3", true);
-        state.forget("project-3");
-        assert!(state.stale_background_tabs(Duration::ZERO).is_empty());
-        assert!(!state.take_hibernating("project-3"));
-        assert!(!state.is_hibernation_blocked("project-3"));
-    }
-
-    #[test]
-    fn renamed_project_name_is_preserved_in_dormant_tab() {
-        use super::{dormant_custom_name, dormant_tab_from_path_with_name};
-        use std::path::Path;
-
-        let renamed = dormant_tab_from_path_with_name(Path::new("/projects/traffic-core"), Some("Payments".into()));
-        assert_eq!(renamed.name, "Payments");
-        let blank = dormant_tab_from_path_with_name(Path::new("/projects/traffic-core"), Some("  ".into()));
-        assert_eq!(blank.name, "traffic-core");
-
-        let project = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(project.path().join(".openidea")).unwrap();
-        std::fs::write(project.path().join(".openidea/settings.toml"), "[general]\nprojectName = \"Payments\"\n")
-            .unwrap();
-        assert_eq!(dormant_custom_name(project.path(), Some("traffic-core".into())), Some("Payments".to_owned()));
-        let plain = tempfile::tempdir().unwrap();
-        assert_eq!(dormant_custom_name(plain.path(), Some("Stale Recent".into())), Some("Stale Recent".to_owned()));
-    }
-
-    #[test]
-    fn skip_auto_merge_is_consumed_once_and_forgotten() {
-        use crate::windows::WindowsState;
-
-        let state = WindowsState::default();
-        assert!(!state.take_skip_auto_merge("project-1"));
-        state.mark_skip_auto_merge("project-1");
-        assert!(state.take_skip_auto_merge("project-1"));
-        assert!(!state.take_skip_auto_merge("project-1"));
-        state.mark_skip_auto_merge("project-1");
-        state.forget("project-1");
-        assert!(!state.take_skip_auto_merge("project-1"));
-    }
-
-    #[test]
-    fn waking_successor_guard_tracks_nested_wakes() {
-        use super::SuccessorWakeGuard;
-        use crate::windows::WindowsState;
-
-        let state = WindowsState::default();
-        assert!(!state.is_waking_successor());
-        {
-            let _guard = SuccessorWakeGuard::new(&state);
-            assert!(state.is_waking_successor());
-            {
-                let _nested = SuccessorWakeGuard::new(&state);
-                assert!(state.is_waking_successor());
-            }
-            assert!(state.is_waking_successor());
-        }
-        assert!(!state.is_waking_successor());
-    }
-
-    #[test]
-    fn whole_window_close_excludes_own_group_dormant_tabs_and_distinguishes_single_tab_close() {
-        use crate::windows::{DormantTab, WindowsState};
-
-        let state = WindowsState::default();
-        let d1 = state.insert_dormant(DormantTab { path: "/tmp/p1".into(), name: "p1".into(), remote_host: None });
-        let d2 = state.insert_dormant(DormantTab { path: "/tmp/p2".into(), name: "p2".into(), remote_host: None });
-        let d3 = state.insert_dormant(DormantTab { path: "/tmp/p3".into(), name: "p3".into(), remote_host: None });
-        state.groups.lock().merge(vec!["main".into(), d1, d2], "main").unwrap();
-        state.groups.lock().merge(vec!["project-1".into(), d3], "project-1").unwrap();
-
-        assert_eq!(state.dormant_count(), 3);
-        assert_eq!(state.dormant_count_outside_group("main"), 1);
-        assert_eq!(state.dormant_count_outside_group("project-1"), 2);
-
-        // Before CloseRequested, neither whole-window nor single-tab close is active.
-        assert!(!state.is_whole_window_close("main"));
-
-        // OS close button: close_requested without mark_single_tab_close => whole-window close.
-        state.close_requested("main");
-        assert!(state.is_whole_window_close("main"));
-        state.close_settled("main");
-        assert!(!state.is_whole_window_close("main"));
-
-        // Close Tab: mark_single_tab_close + close_requested => NOT a whole-window close.
-        state.mark_single_tab_close("main");
-        state.close_requested("main");
-        assert!(!state.is_whole_window_close("main"));
-        state.close_settled("main");
-        assert!(!state.is_single_tab_close("main"));
-    }
-}

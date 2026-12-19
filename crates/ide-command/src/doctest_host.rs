@@ -14,15 +14,6 @@ impl IdeError {
 
 pub struct Host;
 
-impl Host {
-    pub fn plugin_host(&self) -> Option<std::sync::Arc<plugins::PluginHost>> {
-        None
-    }
-}
-
-pub mod plugins {
-    pub struct PluginHost;
-}
 
 pub mod catalogue {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

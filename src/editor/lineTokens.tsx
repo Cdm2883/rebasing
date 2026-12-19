@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { Text } from "@codemirror/state";
 import { editorsFor } from "@/editor/api";
-import { codeHighlighter, highlightTokens, languageForPath, type CodeToken } from "@/editor/lsp/markdown";
+import { codeHighlighter, highlightTokens, languageForPath, type CodeToken } from "@/editor/markdown";
 import { call, commands } from "@/platform/ipc";
 import { isVirtualUri, virtualDocument } from "@/platform/virtualDocs";
 import type { SourceColorizer } from "@/ui/SourcePreview";

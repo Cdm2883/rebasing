@@ -178,10 +178,6 @@ export function branchMenu(
   const rebaseBase = current ?? headCommit?.slice(0, 8);
   const branches = repoBranches ?? useVcs.getState().branches;
   const favoriteItem = favoriteMenuItem(b, run, [repo], repoBranches);
-  // A Subversion line of development: switch to it; nothing to merge, rebase, rename or push.
-  if (vcsKindOf(repo) !== "git") {
-    return b.current ? [favoriteItem] : [{ label: "Switch", run: run(() => checkoutBranch(b)) }, favoriteItem];
-  }
   const extensionItems = gitBranchContextActions(b, repo ? [repo] : [], done);
   const newWorktree = worktreeMenuItem(b, run);
   // Update Selected acts on every selected local branch, each in its own repository.
@@ -375,7 +371,7 @@ export function commonBranchMenu(
   selected: readonly BranchUpdateTarget[] = [],
 ): MenuItem[] {
   // A Git branch: a working copy among the roots takes no part.
-  const roots = all.filter((root) => vcsKindOf(root) === "git");
+  const roots = all;
   const extensionItems = gitBranchContextActions(b, roots, done);
   const run = (fn: () => unknown) => () => {
     done();

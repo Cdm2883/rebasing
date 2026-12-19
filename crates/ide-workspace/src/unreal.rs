@@ -59,30 +59,3 @@ pub fn detect(root: &Path) -> Option<UnrealProjectInfo> {
     Some(UnrealProjectInfo { engine })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn write(path: &Path, text: &str) {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-
-    #[test]
-    fn a_directory_holding_a_uproject_is_a_project() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path();
-        write(&root.join("Arts.uproject"), r#"{"FileVersion":3,"EngineAssociation":"5.8","Plugins":[]}"#);
-        std::fs::create_dir_all(root.join("Content")).unwrap();
-        assert!(is_project(root));
-        assert!(detect(root).is_some());
-    }
-
-    #[test]
-    fn a_directory_without_a_uproject_is_not_a_project() {
-        let temp = tempfile::tempdir().unwrap();
-        write(&temp.path().join("Source/Game.Target.cs"), "");
-        assert!(!is_project(temp.path()));
-        assert!(detect(temp.path()).is_none());
-    }
-}

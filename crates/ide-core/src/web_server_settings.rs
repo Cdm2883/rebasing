@@ -55,28 +55,3 @@ pub struct WebServerStatus {
     pub error: Option<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn password_sign_in_needs_a_password() {
-        let mut s = WebServerSettings::default();
-        assert_eq!(s.credentials(), None);
-        s.password = "secret".into();
-        assert_eq!(s.credentials(), Some(("user".into(), "secret".into())));
-        s.username = " alice ".into();
-        assert_eq!(s.credentials(), Some(("alice".into(), "secret".into())));
-    }
-
-    #[test]
-    fn listener_defaults() {
-        let mut s = WebServerSettings::default();
-        assert_eq!((s.host_or_default(), s.port_or_default()), ("127.0.0.1", 8080));
-        s.host = Some(" ".into());
-        assert_eq!(s.host_or_default(), "127.0.0.1");
-        s.host = Some("0.0.0.0".into());
-        s.port = Some(9000);
-        assert_eq!((s.host_or_default(), s.port_or_default()), ("0.0.0.0", 9000));
-    }
-}

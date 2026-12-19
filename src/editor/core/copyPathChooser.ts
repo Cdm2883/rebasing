@@ -2,7 +2,7 @@
 import { tx } from "@/platform/i18n";
 import { shortcutLabel } from "@/platform/keymap";
 import { menuGroupItems, type MenuGroupContext } from "@/workbench/contributions";
-import { openPopup, type ListPopupItem, type LspPopup, type PopupPoint } from "@/editor/lsp/popupStore";
+import { openPopup, type ListPopupItem, type LspPopup, type PopupPoint } from "@/editor/popups/popupStore";
 import type { CopyPathRow } from "@/editor/api";
 
 /** The chooser's popup: `rows`, then the rows contributed to the `copyPath` menu for `ctx`. */

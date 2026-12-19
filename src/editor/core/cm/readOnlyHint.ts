@@ -6,7 +6,7 @@
  */
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { showHint } from "@/editor/lsp/hint";
+import { showHint } from "@/editor/hint";
 import { tx } from "@/platform/i18n";
 
 const HINT_TIMEOUT = 2500;

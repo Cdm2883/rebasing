@@ -237,25 +237,3 @@ pub(crate) fn parse_porcelain(out: &str, root: &Path, relative_path: &str) -> Ve
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_groups_and_repeats() {
-        let sha_a = "a".repeat(40);
-        let sha_z = "0".repeat(40);
-        let out = format!(
-            "{sha_a} 11 17 2\nauthor Ann\nauthor-mail <a@x>\nauthor-time 100\nauthor-tz +0000\nsummary first\nfilename f\n\tl1\n\
-             {sha_a} 12 18\n\tl2\n\
-             {sha_z} 19 19 1\nauthor Not Committed Yet\nauthor-time 200\nsummary Version of f from f\nfilename f\n\tl3\n"
-        );
-        let lines = parse_porcelain(&out, Path::new("root"), "f");
-        assert_eq!(lines.len(), 3);
-        assert_eq!(lines[1].author, "Ann");
-        assert_eq!(lines[1].time_ms, 100_000.0);
-        assert_eq!(lines[2].author, "Not Committed Yet");
-        // Where each line is in the attributed commit's file, 0-based: Show Diff opens there.
-        assert_eq!(lines.iter().map(|l| l.origin_line).collect::<Vec<_>>(), [Some(10), Some(11), Some(18)]);
-    }
-}

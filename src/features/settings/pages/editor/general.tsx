@@ -3,7 +3,7 @@
  * Auto Import, Appearance, Breadcrumbs, Code Completion, Code Folding, Editor
  * Tabs, Gutter Icons, Rich-Text Copy, Smart Keys, Sticky Lines; plus Code
  * Editing and Inlay Hints. Every option is read by `editor/core` or
- * `editor/lsp` through `platform/editorSettings`.
+ * `platform/editorSettings`.
  */
 import { useEffect, useId, useState } from "react";
 import clsx from "clsx";

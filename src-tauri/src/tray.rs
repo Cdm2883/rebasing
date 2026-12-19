@@ -5,7 +5,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
-const TRAY_ID: &str = "openidea";
+const TRAY_ID: &str = "rebasing";
 
 /// A `tray.*` catalog label for `locale`, falling back to the English text the key carries.
 /// The tray can appear before any webview exists, so the catalog files are compiled in (the

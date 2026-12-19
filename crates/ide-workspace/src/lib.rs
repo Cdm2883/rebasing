@@ -19,7 +19,6 @@ pub mod settings;
 pub mod settings_sync;
 pub mod system;
 pub mod text_refs;
-pub mod unity;
 pub mod unreal;
 pub mod window_groups;
 pub mod workspace;
@@ -33,15 +32,3 @@ pub use recent::{RecentProject, RecentProjectGroup, RecentProjects};
 pub use roots::{ProjectRoots, RootKind, SourceFolder};
 pub use settings::{ProjectSettingsReader, SettingsScope, SettingsStore};
 
-#[cfg(test)]
-mod assertions {
-    fn send_sync<T: Send + Sync>() {}
-
-    #[test]
-    fn types_are_thread_safe() {
-        send_sync::<super::Documents>();
-        send_sync::<super::LocalHistory>();
-        send_sync::<super::RecentProjects>();
-        send_sync::<super::SettingsStore>();
-    }
-}

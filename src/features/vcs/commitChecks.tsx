@@ -1,260 +1,29 @@
 /**
- * Commit checks (Settings › Version Control › Commit / Git): before-commit
- * modifications (Reformat code, Optimize imports, Cleanup, Ruff safe fixes)
- * applied through the language servers or Ruff, then the checks registered through
- * `commitCheckRegistry` (Analyze code, Check TODO) and the Git warnings
- * (detached HEAD / rebase, file names, large files, CRLF line separators).
+ * Commit checks (Settings › Version Control › Commit / Git): the checks
+ * registered through `commitCheckRegistry` (Analyze code, Check TODO) and the
+ * Git warnings (detached HEAD / rebase, file names, large files, CRLF line
+ * separators). Before-commit code modifications relied on language servers,
+ * which are not part of this Git client.
  */
 import type { ReactNode } from "react";
-import { ChangeSet, Text } from "@codemirror/state";
-import type {
-  FileStatus,
-  HunkRange,
-  LineHunk,
-  PartialCommitFile,
-  Pos,
-  PreparedPartialCommit,
-  TextEdit,
-} from "@/bindings";
-import { offsetsToRange, textEditsToChanges } from "@/editor/api";
-import { formatExcluded, formatGuardOptions, guardTextEdits } from "@/platform/formatGuard";
+import type { FileStatus, TextEdit } from "@/bindings";
 import { call, commands, isTauri, nextRequestId } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";
-import { useProject } from "@/platform/project";
 import { workflowSettings } from "@/platform/workflowSettings";
-import { maybeEditorService } from "@/workbench/contributions";
-import { addedThenDeleted, renamedFromPath } from "./changes";
-import { workingText } from "./commitContents";
-import { analyzeCommit, problemCounts } from "./commitAnalysis";
+import { addedThenDeleted } from "./changes";
+import { problemCounts } from "./commitAnalysis";
 import { baseName, effectiveKind, relTo, repoLabel, rootOf, stripSlash } from "./model";
-import { logConsole } from "./ops";
 import { useVcs } from "./store";
 import { commitTodoRules, todoCheckResult, todosForCommit } from "./commitTodo";
-import { commitTestSelection, runCommitTests } from "./commitTests";
-import { stopPendingPostCommitTests } from "./postCommitChecks";
-import { hunkKeys, lineStarts, rollbackEdit } from "./hunks";
-import { keepsExcludedChanges, partialCommitProjection } from "./partialCommitProjection";
 import type { CommitCheck, CommitCheckContext, CommitFix } from "./commitCheckRegistry";
 import { getCommitChecks, registerCommitCheck } from "./commitCheckRegistry";
 import { tx } from "@/platform/i18n";
 
-// ---------------------------------------------------------------------------
-// Headless modifications through the language server
-
-function wholeRange(text: string) {
-  const lines = text.split("\n");
-  return { start: { line: 0, col: 0 }, end: { line: lines.length - 1, col: lines[lines.length - 1]!.length } };
-}
-
-async function applyKind(doc: number, text: string, kind: string): Promise<boolean> {
-  const actions = (await call(commands.lspCodeActions(doc, wholeRange(text), [kind]))).filter(
-    (a) => a.kind?.startsWith(kind) && !a.disabledReason,
-  );
-  const action = actions.find((a) => a.isPreferred) ?? actions[0];
-  if (!action) return false;
-  await call(commands.lspApplyCodeAction(doc, action));
-  return true;
-}
-
-interface Modifications {
-  reformat: boolean;
-  optimizeImports: boolean;
-  cleanup: boolean;
-  ruffFix: boolean;
-}
-
-const SOURCE_MODIFICATIONS = [
-  { setting: "optimizeImports", title: "Optimize imports", kind: "source.organizeImports" },
-  { setting: "cleanup", title: "Cleanup", kind: "source.fixAll" },
-] as const;
-
-function sameHunk(a: HunkRange, b: HunkRange): boolean {
-  return a.start === b.start && a.lines === b.lines && a.oldStart === b.oldStart && a.oldLines === b.oldLines;
-}
-
-async function changedTextEdits(
-  file: FileStatus,
-  text: string,
-  partial: PartialCommitFile | undefined,
-  run: () => Promise<TextEdit[]>,
-  formatting = true,
-  whole = false,
-): Promise<{ edits: TextEdit[]; formatted: string } | null> {
-  const path = stripSlash(file.path);
-  const { project, settings } = useProject.getState();
-  const guard = formatGuardOptions(settings);
-  if (formatting && formatExcluded(path, project?.root ?? null, guard.doNotFormat)) return null;
-  let base = "";
-  let hunks: LineHunk[] = [];
-  let selected: LineHunk[] = [];
-  let edits = formatting ? guardTextEdits(text, await run(), guard) : await run();
-  if (!whole) {
-    base = (await call(commands.vcsFileAt(renamedFromPath(file) ?? path, "HEAD"))) ?? "";
-    hunks = await commands.vcsDiffHunks(base, text);
-    selected = partial ? hunks.filter((h) => partial.hunks.some((want) => sameHunk(want, h))) : hunks;
-    if (partial && selected.length !== partial.hunks.length) return null;
-    const changedLines = selected.filter((h) => h.lines > 0);
-    edits = edits.filter(({ range }) =>
-      changedLines.some((h) => range.start.line >= h.start && range.end.line < h.start + h.lines),
-    );
-  }
-  if (!edits.length) return null;
-  const document = Text.of(text.split("\n"));
-  const offset = ({ line, col }: Pos) => document.line(line + 1).from + col;
-  const formatted = ChangeSet.of(
-    edits.map(({ range, new_text }) => ({ from: offset(range.start), to: offset(range.end), insert: new_text })),
-    document.length,
-  )
-    .apply(document)
-    .toString();
-
-  if (partial) {
-    // If diff alignment or duplicate hunk keys changed, the saved exclusions
-    // would select different text on the next read. Keep the original selection.
-    const updated = await commands.vcsDiffHunks(base, formatted);
-    const oldKeys = hunkKeys(text, hunks);
-    const newKeys = hunkKeys(formatted, updated);
-    const valid = hunks.every(
-      (h, i) =>
-        selected.includes(h) ||
-        updated.some(
-          (next, j) => next.oldStart === h.oldStart && next.oldLines === h.oldLines && oldKeys[i] === newKeys[j],
-        ),
-    );
-    if (!valid) return null;
-  }
-  return { edits, formatted };
-}
-
-async function previewStagedFormatting(file: FileStatus, before: string, mods: Modifications) {
-  if (before.includes("\0")) return;
-  const path = stripSlash(file.path);
-  let text = before;
-  if (mods.ruffFix) {
-    const fixed = await changedTextEdits(
-      file,
-      text,
-      undefined,
-      () => call(commands.ruffFixText(path, text)),
-      false,
-      true,
-    );
-    if (fixed) text = fixed.formatted;
-  }
-  const editor = useProject.getState().settings?.editor;
-  const options = { tabSize: editor?.tabSize ?? 4, insertSpaces: editor?.insertSpaces ?? true };
-  const formatted = await changedTextEdits(file, text, undefined, () =>
-    call(commands.lspFormatText(path, text, options)),
-  );
-  if (formatted) return formatted;
-  return text === before ? null : { edits: [], formatted: text };
-}
-
-export async function prepareSnapshotModifications(
-  file: FileStatus,
-  before: string,
-  mods: Modifications,
-  isCurrent: () => boolean,
-  accept?: (changes: ChangeSet) => boolean,
-  partial?: PartialCommitFile,
-) {
-  const path = stripSlash(file.path);
-  const original = Text.of(before.split("\n"));
-  let doc = original;
-  let changes = ChangeSet.empty(doc.length);
-  const apply = async (edits: readonly TextEdit[]) => {
-    if (!edits.length) return;
-    const next = ChangeSet.of(textEditsToChanges(doc, edits), doc.length);
-    const updated = next.apply(doc);
-    let composed = changes.compose(next);
-    if (accept && !accept(composed)) {
-      // Some servers return a full-document replacement for a small edit.
-      const hunks = await commands.vcsDiffHunks(updated.toString(), before);
-      const starts = lineStarts(before);
-      composed = ChangeSet.of(
-        hunks.map((h) => rollbackEdit(before, h, starts)),
-        original.length,
-      );
-      if (!accept(composed) || !composed.apply(original).eq(updated)) return;
-    }
-    changes = composed;
-    doc = updated;
-  };
-  for (const { setting, kind, title } of SOURCE_MODIFICATIONS) {
-    if (!isCurrent()) return;
-    if (!mods[setting]) continue;
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- each source action is applied to the evolving document before the next; isCurrent() is checked every iteration
-      await apply(await call(commands.lspSourceActionText(path, doc.toString(), kind, nextRequestId())));
-    } catch (error) {
-      logConsole("info", `${title} skipped for ${baseName(path)}: ${failureText(error)}`);
-    }
-  }
-  if (!isCurrent()) return;
-  if (mods.ruffFix) {
-    try {
-      const text = doc.toString();
-      // Whole-hunk selections keep fixes inside the selected changed lines. Line-level
-      // selections use the exclusion projection in `apply` and fail closed on overlap.
-      const result =
-        partial && partial.hunks.length
-          ? await changedTextEdits(file, text, partial, () => call(commands.ruffFixText(path, text)), false)
-          : { edits: await call(commands.ruffFixText(path, text)) };
-      // oxlint-disable-next-line no-await-in-loop -- safe fixes run on the text left by the source actions, before formatting
-      if (result) await apply(result.edits);
-    } catch (error) {
-      logConsole("info", `Ruff safe fixes skipped for ${baseName(path)}: ${failureText(error)}`);
-    }
-  }
-  if (!isCurrent()) return;
-  if (mods.reformat) {
-    try {
-      const result = await previewStagedFormatting(file, doc.toString(), { ...mods, ruffFix: false });
-      if (result) await apply(result.edits);
-    } catch (error) {
-      logConsole("info", `Reformat code skipped for ${baseName(path)}: ${failureText(error)}`);
-    }
-  }
-  const text = doc.toString();
-  if (text === before || !isCurrent()) return;
-  return { text, edits: editsFromChanges(original, changes), changes };
-}
-
-function editsFromChanges(original: Text, changes: ChangeSet): TextEdit[] {
-  const edits: TextEdit[] = [];
-  changes.iterChanges((from, to, _fromB, _toB, insert) => {
-    edits.push({ range: offsetsToRange(original, from, to), new_text: insert.toString() });
-  });
-  return edits;
-}
-
 export interface PartialCommitModification {
   path: string;
-  prepared: PreparedPartialCommit;
+  prepared: { before: string; text: string };
   workingBefore: string;
   workingEdits: TextEdit[];
-}
-
-async function preparePartialModifications(file: FileStatus, partial: PartialCommitFile, mods: Modifications) {
-  const path = stripSlash(file.path);
-  const project = useProject.getState().project;
-  const isCurrent = () => useProject.getState().project === project;
-  const [text, current, head] = await Promise.all([
-    call(commands.vcsPreviewPartialCommit(partial)),
-    workingText(path),
-    call(commands.vcsFileAt(path, "HEAD")),
-  ]);
-  if (current === null || head === null || !isCurrent()) return;
-  const before = text.replace(/\r\n?/g, "\n");
-  const working = Text.of(current.split("\n"));
-  const hunks = await commands.vcsDiffHunks(head, current);
-  const excluded = partialCommitProjection(working, Text.of(before.split("\n")), hunks, partial);
-  if (!excluded) return;
-  const accept = (changes: ChangeSet) => keepsExcludedChanges(changes, excluded);
-  const result = await prepareSnapshotModifications(file, before, mods, isCurrent, accept, partial);
-  if (!result) return;
-  const workingEdits = editsFromChanges(working, result.changes.map(excluded));
-  return { path, prepared: { before, text: result.text }, workingBefore: current, workingEdits };
 }
 
 export async function syncCommitEdits(path: string, before: string, edits: TextEdit[], isCurrent: () => boolean) {
@@ -270,184 +39,22 @@ export async function syncCommitEdits(path: string, before: string, edits: TextE
   }
 }
 
-async function formatStagedText(file: FileStatus, before: string, mods: Modifications) {
-  if (before.includes("\0")) return;
-  const path = stripSlash(file.path);
-  const mode = await call(commands.vcsFileMode(path, ":0"));
-  if (mode !== "100644" && mode !== "100755") return;
-  const result = await previewStagedFormatting(file, before, mods);
-  if (result) await call(commands.vcsStageFormattedText(path, before, result.formatted));
-}
-
-/** Applies the enabled modifications to one file and saves it. Errors are logged, not thrown. */
-async function modifyFile(
-  file: FileStatus,
-  mods: Modifications,
-  partial: PartialCommitFile | undefined,
-  index: boolean,
-) {
-  const path = stripSlash(file.path);
-  if (index && (mods.optimizeImports || mods.cleanup || mods.ruffFix)) {
-    const project = useProject.getState().project;
-    const isCurrent = () => useProject.getState().project === project;
-    const staged = await call(commands.vcsStagedText(path));
-    if (!staged || !isCurrent()) return;
-    const result = await prepareSnapshotModifications(file, staged.text, mods, isCurrent);
-    if (!isCurrent()) return;
-    if (result) {
-      await call(commands.vcsSaveStagedText(path, staged.version, result.text));
-      if (file.unstaged === null && isCurrent()) await syncCommitEdits(path, staged.text, result.edits, isCurrent);
-      return;
-    }
-    if (!mods.reformat) return;
-  }
-  let staged = index ? (await call(commands.vcsFileAt(path, ":0")))?.replace(/\r\n?/g, "\n") : undefined;
-  if (index && staged === undefined) return;
-  if (staged !== undefined && file.unstaged !== null) {
-    await formatStagedText(file, staged, mods);
-    return;
-  }
-  let info;
-  try {
-    info = await call(commands.docOpen(path));
-  } catch {
-    return;
-  }
-  try {
-    if (info.readOnly || info.large) return;
-    const step = async (label: string, run: () => Promise<unknown>) => {
-      try {
-        await run();
-      } catch (e) {
-        logConsole("info", `${label} skipped for ${baseName(path)}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    };
-    const applyChangedText = async (
-      run: (text: string, snapshot: boolean) => Promise<TextEdit[]>,
-      formatting = true,
-      whole = false,
-    ) => {
-      const snapshot = await call(commands.docSnapshot(info.id));
-      if (staged !== undefined && snapshot.text !== staged) {
-        const indexText = staged;
-        const result = await changedTextEdits(
-          file,
-          indexText,
-          undefined,
-          () => run(indexText, true),
-          formatting,
-          whole,
-        );
-        if (!result) return;
-        await call(commands.vcsStageFormattedText(path, indexText, result.formatted));
-        staged = result.formatted;
-        return;
-      }
-      const result = await changedTextEdits(
-        file,
-        snapshot.text,
-        partial,
-        () => run(snapshot.text, false),
-        formatting,
-        whole,
-      );
-      if (!result) return;
-      await call(
-        commands.applyWorkspaceEdit({
-          files: [{ kind: "edit", path, edits: result.edits, version: snapshot.version }],
-        }),
-      );
-      if (staged === undefined) return;
-      await call(commands.docSave(info.id));
-      await call(commands.vcsStageFormattedText(path, staged, result.formatted));
-      staged = result.formatted;
-    };
-    if (!partial && !index)
-      for (const { setting, kind, title } of SOURCE_MODIFICATIONS) {
-        if (mods[setting])
-          // oxlint-disable-next-line no-await-in-loop -- code actions are applied to one document in order, each on the state left by the previous action
-          await step(title, async () => applyKind(info.id, (await call(commands.docSnapshot(info.id))).text, kind));
-      }
-    if (mods.ruffFix)
-      await step("Ruff safe fixes", () =>
-        applyChangedText((text) => call(commands.ruffFixText(path, text)), false, true),
-      );
-    if (mods.reformat)
-      await step("Reformat code", async () => {
-        const editor = useProject.getState().settings?.editor;
-        const options = { tabSize: editor?.tabSize ?? 4, insertSpaces: editor?.insertSpaces ?? true };
-        await applyChangedText((text, snapshot) =>
-          snapshot
-            ? call(commands.lspFormatText(path, text, options))
-            : call(commands.lspFormat(info.id, null, options)),
-        );
-      });
-    if (!index) await call(commands.docSave(info.id));
-  } finally {
-    void commands.docClose(info.id);
-  }
-}
-
-/**
- * The before-commit modifications, as one ordered step ahead of the checks: they
- * rewrite the files the analysis and TODO checks read, and they report no result
- * of their own. Errors are logged, never thrown.
- */
+/** Before-commit code modifications (reformat, cleanup, Ruff) are not available without language servers. */
 export async function runCommitModifications(
-  included: readonly FileStatus[],
-  selection: CommitCheckContext["selection"],
+  _included: readonly FileStatus[],
+  _selection: CommitCheckContext["selection"],
 ): Promise<PartialCommitModification[]> {
-  const { commit } = workflowSettings().vcs;
-  const mods: Modifications = {
-    reformat: commit.reformat,
-    optimizeImports: commit.optimizeImports,
-    cleanup: commit.cleanup,
-    ruffFix: commit.fixOnCommit,
-  };
-  if (!mods.reformat && !mods.optimizeImports && !mods.cleanup && !mods.ruffFix) return [];
-  if (!isTauri() || !included.length) return [];
-  const { repositories } = await selection();
-  const working = new Set(repositories.flatMap(({ options }) => options.stage ?? []));
-  const partial = new Map(
-    repositories.flatMap(({ options }) => options.partial ?? []).map((file) => [file.path, file]),
-  );
-  const prepared: PartialCommitModification[] = [];
-  logConsole(
-    "info",
-    `Before commit: ${[
-      mods.optimizeImports && "optimize imports",
-      mods.cleanup && "cleanup",
-      mods.ruffFix && "Ruff safe fixes",
-      mods.reformat && "reformat code",
-    ]
-      .filter(Boolean)
-      .join(", ")}`,
-  );
-  for (const file of included) {
-    const path = stripSlash(file.path);
-    const blocks = partial.get(path);
-    const index = !working.has(path) && !blocks;
-    if (index ? file.staged === "deleted" : file.unstaged === "deleted") continue;
-    try {
-      if (blocks && (mods.optimizeImports || mods.cleanup || mods.ruffFix || blocks.lineHunks?.length)) {
-        // oxlint-disable-next-line no-await-in-loop -- partial modifications are prepared in order and pushed to the shared result list
-        const modification = await preparePartialModifications(file, blocks, mods);
-        if (modification) prepared.push(modification);
-      } else {
-        // oxlint-disable-next-line no-await-in-loop -- file modifications rewrite shared working files and are applied one file at a time
-        await modifyFile(file, mods, blocks, index);
-      }
-    } catch (e) {
-      logConsole("info", `Before-commit edits skipped for ${baseName(path)}: ${failureText(e)}`);
-    }
-  }
-  if (mods.optimizeImports || mods.cleanup)
-    try {
-      await maybeEditorService()?.saveAll();
-    } catch {
-      // best effort
-    }
-  return prepared;
+  return [];
+}
+
+/** Before-commit snapshot modifications (reformat, cleanup, Ruff) are not available without language servers. */
+export async function prepareSnapshotModifications(
+  _file: FileStatus,
+  _before: string,
+  _mods: { reformat: boolean; optimizeImports: boolean; cleanup: boolean; ruffFix: boolean },
+  _isCurrent: () => boolean,
+): Promise<undefined> {
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -596,15 +203,6 @@ const builtinChecks: readonly CommitCheck[] = [
     },
   },
   {
-    id: "vcs.analysis",
-    title: "Code analysis",
-    order: 40,
-    run: async (ctx) => {
-      if (!ctx.settings.commit.analyzeCode || !isTauri() || !ctx.included.length) return null;
-      return analyzeCommit(ctx);
-    },
-  },
-  {
     id: "vcs.todo",
     title: "TODO",
     order: 50,
@@ -614,19 +212,6 @@ const builtinChecks: readonly CommitCheck[] = [
       const selection = await ctx.selection();
       const subject = selection.message.trim().split(/\r?\n/, 1)[0] ?? "";
       return todoCheckResult(await todosForCommit(ctx.included, selection, rules), subject);
-    },
-  },
-  {
-    id: "vcs.tests",
-    title: "Run Tests",
-    order: 55,
-    run: async (ctx) => {
-      const selection = ctx.settings.commit.nonModal && isTauri() ? commitTestSelection() : null;
-      if (!selection?.enabled) return null;
-      const project = useProject.getState().project;
-      await stopPendingPostCommitTests();
-      if (useProject.getState().project !== project) return null;
-      return runCommitTests(selection);
     },
   },
   {

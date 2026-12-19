@@ -58,7 +58,7 @@ import { logOptions, useLogOptions, type DiffLocation } from "../logOptions";
 import { openLogTab, updateLogOptions, useGitLog } from "../logStore";
 import { KIND_COLOR, dirName, fileCount, renameFrom, type EffectiveKind } from "../model";
 import { commitKey, commitRepo, type RepoCommit } from "../multiRoot";
-import { currentRepo, repoName, useVcsKind } from "../store";
+import { currentRepo, repoName } from "../store";
 import { CommitMessage } from "./CommitMessage";
 import { useDropdownMenu, useReadOnlyLog } from "./logHooks";
 import { PANE_STYLE, toggle } from "./shared";
@@ -119,7 +119,7 @@ export async function loadLogChanges(
 ): Promise<LogChange[]> {
   const { kind, commitRoot, readOnly, fromParents, parentIndex } = opts;
   const many = chosen.length > 1;
-  if (many || kind === "subversion") {
+  if (many) {
     const roots = [...new Set(chosen.map(commitRepo))];
     return (
       await Promise.all(
@@ -210,7 +210,7 @@ export function CommitDetails({ commits, fileHistory = false }: { commits: Commi
   const many = chosen.length > 1;
   const idsKey = chosen.map(commitKey).join(" ");
   const commitRoot = commit ? commitRepo(commit) : null;
-  const kind = useVcsKind(commitRoot);
+  const kind = "git" as const;
   const [result, setResult] = useState<{
     key: string;
     files: LogChange[] | null;

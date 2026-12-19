@@ -4,7 +4,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "OpenIDEA",
+        "title": "Rebasing",
         "width": 1440,
         "height": 900,
         "center": true,
@@ -19,8 +19,12 @@
   "bundle": {
     "windows": {
       "wix": {
-        "fragmentPaths": ["windows/update-relaunch.wxs"],
-        "componentGroupRefs": ["OpenIdeaUpdateRelaunch"]
+        "fragmentPaths": [
+          "windows/update-relaunch.wxs"
+        ],
+        "componentGroupRefs": [
+          "OpenIdeaUpdateRelaunch"
+        ]
       },
       "nsis": {
         "installMode": "both",

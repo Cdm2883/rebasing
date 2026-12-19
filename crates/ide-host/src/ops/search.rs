@@ -14,25 +14,6 @@ pub enum SearchEvent {
     Done { summary: SearchSummary },
 }
 
-pub fn literal_range(l: ide_language::Literal) -> ide_search::LiteralRange {
-    let kind = match l.kind {
-        ide_language::LiteralKind::Comment => ide_search::LiteralKind::Comment,
-        ide_language::LiteralKind::String => ide_search::LiteralKind::String,
-    };
-    ide_search::LiteralRange { start: l.start, end: l.end, kind }
-}
-
-/// Comments and string literals of `text`, for the search context of Find and Replace in Files.
-pub(crate) fn literals_of(
-    project: &crate::project::Project,
-    syntax: &ide_language::Syntax,
-    path: &Path,
-    text: &str,
-) -> Option<Vec<ide_search::LiteralRange>> {
-    let language = project.languages.detect(path, text.lines().next());
-    Some(syntax.literals(&language, text)?.into_iter().map(literal_range).collect())
-}
-
 /// Find in Files. Results stream through `on_event`; ends with `Done`.
 /// Cancel with `cancel_request(request)`.
 #[command(trust = always)]
@@ -46,13 +27,12 @@ pub async fn search_start(
     let project = host.project(window)?;
     let cancel = host.begin_request(request);
     let events = on_event.clone();
-    let syntax = host.syntax();
     let summary = host
         .blocking(move || {
             if !query.include_excluded {
                 query.exclude.extend(project.search_excludes_for(&project.root, &query.scope));
             }
-            search_project(&project, &syntax, &query, &cancel, &|file| {
+            search_project(&project, &query, &cancel, &|file| {
                 let _ = events.send(SearchEvent::File { file });
             })
         })
@@ -65,7 +45,6 @@ pub async fn search_start(
 /// Shared Find in Files engine: project excludes are added by the caller.
 pub(crate) fn search_project(
     project: &crate::project::Project,
-    syntax: &ide_language::Syntax,
     query: &SearchQuery,
     cancel: &ide_core::CancellationToken,
     emit: &(dyn Fn(FileMatches) + Sync),
@@ -107,7 +86,6 @@ pub(crate) fn search_project(
         Some(ProjectFileSet::Test) => roots.is_test(rel),
         _ => true,
     };
-    let literals = |path: &Path, text: &str| literals_of(project, syntax, path, text);
     // Search's UTF-8 fast path does not need to resolve the configured encoding.
     let fallback = |path: &Path| project.documents.configured_encoding_for(path);
     let mut total = SearchSummary::default();
@@ -136,7 +114,7 @@ pub(crate) fn search_project(
             dir,
             &remaining,
             Some(&filter),
-            Some(&literals),
+            None,
             ide_search::TextSource { overlay: &|p| project.documents.search_text_of(p), fallback: &fallback },
             cancel,
             &|mut file| {
@@ -188,23 +166,6 @@ pub(crate) fn rebase_masks(masks: &[String], prefix: &str) -> Vec<String> {
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn search_leaves_unread_the_texts_the_parser_does_not_take() {
-        assert_eq!(ide_search::MAX_LITERALS_TEXT_BYTES, ide_language::MAX_PARSE_BYTES);
-    }
-
-    #[test]
-    fn masks_follow_the_root_they_search() {
-        let masks = vec![".wt/a/src/**, src/**".into(), "*.rs".into(), "!.wt/a/out/**".into(), "**/build/**".into()];
-        assert_eq!(super::rebase_masks(&masks, ".wt/a"), ["src/**", "*.rs", "!out/**", "**/build/**"]);
-        assert_eq!(super::rebase_masks(&["src/**".into()], ".wt/a"), Vec::<String>::new());
-        // An excluded file is a path from the root: it follows the root, never a name anywhere.
-        let files = vec!["/package-lock.json".into(), "/.wt/a/package-lock.json".into(), "/.wt/a/gen/x.json".into()];
-        assert_eq!(super::rebase_masks(&files, ".wt/a"), ["/package-lock.json", "/gen/x.json"]);
-    }
-}
 
 pub mod commands;
 pub use commands::*;

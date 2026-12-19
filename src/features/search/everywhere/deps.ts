@@ -32,7 +32,7 @@ export function ipcDeps(ctx: ContextKeys): SeDeps {
     outsideFiles: () => (outside ??= listScratchFiles(database)),
     databaseObjects: async () => (await database())?.objects ?? [],
     findSymbols: (q, filter, limit) => call(commands.findSymbols(q, filter, limit)),
-    workspaceSymbols: (request, q) => call(commands.lspWorkspaceSymbols(request, q)),
+    workspaceSymbols: async () => [],
     searchText: async (request, query, onFile) => {
       await streamSearch(request, query, onFile);
     },

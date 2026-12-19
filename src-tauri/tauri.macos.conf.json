@@ -104,7 +104,9 @@
       {
         "name": "Folder",
         "ext": [],
-        "contentTypes": ["public.folder"],
+        "contentTypes": [
+          "public.folder"
+        ],
         "role": "Viewer",
         "rank": "Alternate"
       }

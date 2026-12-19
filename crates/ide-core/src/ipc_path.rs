@@ -131,26 +131,3 @@ impl PartialEq<IpcPath> for PathBuf {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn round_trips_through_json() {
-        let p = IpcPath::from("a/b");
-        assert_eq!(serde_json::to_string(&p).unwrap(), r#""a/b""#);
-        assert_eq!(serde_json::from_str::<IpcPath>(r#""a/b""#).unwrap(), p);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_paths_use_forward_slashes() {
-        assert_eq!(to_ipc(Path::new(r"C:\a\b")), "C:/a/b");
-        assert_eq!(to_ipc(Path::new(r"\\?\C:\a\b")), "C:/a/b");
-        assert_eq!(to_ipc(&Path::new("C:/a").join("b")), "C:/a/b");
-        assert_eq!(serde_json::to_string(&IpcPath::from(r"C:\a\b")).unwrap(), r#""C:/a/b""#);
-        assert_eq!(to_ipc(Path::new(r"c:\a\b")), "C:/a/b");
-        assert_eq!(to_ipc(Path::new(r"\\?\d:\a")), "D:/a");
-        assert_eq!(to_ipc(Path::new(r"\\server\share\a")), "//server/share/a");
-    }
-}

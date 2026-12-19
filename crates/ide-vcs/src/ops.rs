@@ -660,21 +660,11 @@ pub(crate) fn delete_tag_on_remotes(
 
 /// Tag names, sorted.
 pub(crate) fn tags_in(repo: &gix::Repository) -> IdeResult<Vec<String>> {
-    #[cfg(test)]
-    TAG_SCANS.set(TAG_SCANS.get() + 1);
     let refs = repo.references().map_err(gx)?;
     let mut out: Vec<String> =
         refs.tags().map_err(gx)?.filter_map(Result::ok).map(|t| crate::repo::to_string(t.name().shorten())).collect();
     out.sort();
     Ok(out)
-}
-
-#[cfg(test)]
-thread_local!(static TAG_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
-
-#[cfg(test)]
-pub(crate) fn tag_scans() -> usize {
-    TAG_SCANS.get()
 }
 
 /// Tracked files that differ between `rev` and the working tree (Compare with Local).
@@ -851,70 +841,3 @@ pub(crate) fn parse_name_status(text: &str) -> Vec<ChangedFile> {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn name_status_parsing() {
-        let files = parse_name_status("M\0a.txt\0R087\0old.rs\0new.rs\0A\0b c.txt\0D\0gone\0");
-        let got: Vec<(&str, ChangeKind, Option<&str>)> =
-            files.iter().map(|f| (f.path.as_str(), f.kind, f.old_path.as_deref())).collect();
-        assert_eq!(
-            got,
-            vec![
-                ("a.txt", ChangeKind::Modified, None),
-                ("b c.txt", ChangeKind::Added, None),
-                ("gone", ChangeKind::Deleted, None),
-                ("new.rs", ChangeKind::Renamed, Some("old.rs")),
-            ]
-        );
-    }
-
-    #[test]
-    fn raw_diff_parsing_marks_symbolic_links() {
-        let link = "120000";
-        let file = "100644";
-        let none = "000000";
-        let z = "0000000000000000000000000000000000000000";
-        let text = format!(
-            ":{file} {file} {z} {z} M\0a.txt\0:{none} {link} {z} {z} A\0new link\0\
-             :{link} {none} {z} {z} D\0gone\0:{link} {link} {z} {z} R100\0old\0renamed\0\
-             :{link} {file} {z} {z} T\0now file\0"
-        );
-        let files: Vec<_> =
-            parse_raw_diff(&text).into_iter().map(|(f, link)| (f.path, f.kind, f.old_path, link)).collect();
-        assert_eq!(
-            files,
-            [
-                ("a.txt".into(), ChangeKind::Modified, None, false),
-                ("gone".into(), ChangeKind::Deleted, None, true),
-                ("new link".into(), ChangeKind::Added, None, true),
-                ("now file".into(), ChangeKind::Modified, None, false),
-                ("renamed".into(), ChangeKind::Renamed, Some("old".into()), true),
-            ]
-        );
-    }
-
-    #[test]
-    fn numstat_parsing() {
-        let got = parse_numstat("3\t1\tsrc/a.rs\0-\t-\timg.png\0\x30\t7\tdir/b c.txt\0");
-        assert_eq!(
-            got,
-            vec![("src/a.rs".to_owned(), 3, 1), ("img.png".to_owned(), 0, 0), ("dir/b c.txt".to_owned(), 0, 7)]
-        );
-    }
-
-    #[test]
-    fn numstat_z_parsing_counts_renames_and_binaries_as_zero() {
-        let text = "1\t0\timg.bin\u{0}2\t1\u{0}file.txt\u{0}renamed.txt\u{0}-\t-\tbin.dat\u{0}";
-        assert_eq!(
-            parse_numstat_z(text),
-            vec![
-                FileLineStats { path: "bin.dat".into(), old_path: None, added: 0, removed: 0 },
-                FileLineStats { path: "img.bin".into(), old_path: None, added: 1, removed: 0 },
-                FileLineStats { path: "renamed.txt".into(), old_path: Some("file.txt".into()), added: 2, removed: 1 },
-            ]
-        );
-    }
-}

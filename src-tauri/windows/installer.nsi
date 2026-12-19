@@ -583,7 +583,7 @@ Function .onInit
     StrCpy $ContextMenuState 1
   ${EndIf}
   ${If} $UpdateMode = 1
-    ReadRegStr $0 SHCTX "Software\Classes\Directory\shell\OpenIDEA" ""
+    ReadRegStr $0 SHCTX "Software\Classes\Directory\shell\Rebasing" ""
     ${If} $0 != ""
       StrCpy $ContextMenuState 1
     ${EndIf}
@@ -750,21 +750,21 @@ Section Install
 
   ; Register Explorer entries in the installation's registry scope when enabled.
   ${If} $ContextMenuState = 1
-    WriteRegStr SHCTX "Software\Classes\Directory\shell\OpenIDEA" "" "Open with ${PRODUCTNAME}"
-    WriteRegStr SHCTX "Software\Classes\Directory\shell\OpenIDEA" "Icon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
-    WriteRegStr SHCTX "Software\Classes\Directory\shell\OpenIDEA\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
-    WriteRegStr SHCTX "Software\Classes\*\shell\OpenIDEA" "" "Open with ${PRODUCTNAME}"
-    WriteRegStr SHCTX "Software\Classes\*\shell\OpenIDEA" "Icon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
-    WriteRegStr SHCTX "Software\Classes\*\shell\OpenIDEA\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+    WriteRegStr SHCTX "Software\Classes\Directory\shell\Rebasing" "" "Open with ${PRODUCTNAME}"
+    WriteRegStr SHCTX "Software\Classes\Directory\shell\Rebasing" "Icon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+    WriteRegStr SHCTX "Software\Classes\Directory\shell\Rebasing\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+    WriteRegStr SHCTX "Software\Classes\*\shell\Rebasing" "" "Open with ${PRODUCTNAME}"
+    WriteRegStr SHCTX "Software\Classes\*\shell\Rebasing" "Icon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+    WriteRegStr SHCTX "Software\Classes\*\shell\Rebasing\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
     ; Empty space inside an open folder; `%V` is that folder's path.
-    WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\OpenIDEA" "" "Open with ${PRODUCTNAME}"
-    WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\OpenIDEA" "Icon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
-    WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\OpenIDEA\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%V$\""
+    WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\Rebasing" "" "Open with ${PRODUCTNAME}"
+    WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\Rebasing" "Icon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+    WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\Rebasing\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%V$\""
   ${Else}
     ; Reinstall with the option cleared: drop entries left by a previous install.
-    DeleteRegKey SHCTX "Software\Classes\Directory\shell\OpenIDEA"
-    DeleteRegKey SHCTX "Software\Classes\*\shell\OpenIDEA"
-    DeleteRegKey SHCTX "Software\Classes\Directory\Background\shell\OpenIDEA"
+    DeleteRegKey SHCTX "Software\Classes\Directory\shell\Rebasing"
+    DeleteRegKey SHCTX "Software\Classes\*\shell\Rebasing"
+    DeleteRegKey SHCTX "Software\Classes\Directory\Background\shell\Rebasing"
   ${EndIf}
 
   ; Create uninstaller
@@ -905,9 +905,9 @@ Section Uninstall
 
   ; Remove Explorer entries unless this is an in-place update.
   ${If} $UpdateMode <> 1
-    DeleteRegKey SHCTX "Software\Classes\Directory\shell\OpenIDEA"
-    DeleteRegKey SHCTX "Software\Classes\*\shell\OpenIDEA"
-    DeleteRegKey SHCTX "Software\Classes\Directory\Background\shell\OpenIDEA"
+    DeleteRegKey SHCTX "Software\Classes\Directory\shell\Rebasing"
+    DeleteRegKey SHCTX "Software\Classes\*\shell\Rebasing"
+    DeleteRegKey SHCTX "Software\Classes\Directory\Background\shell\Rebasing"
   ${EndIf}
 
   ; Delete uninstaller

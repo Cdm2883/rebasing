@@ -1,23 +1,20 @@
 /**
  * Non-text editors and the Markdown preview: images open in an image viewer, audio and
  * video in a media player, binary and very large files in a read-only hex view (both through file
- * editor providers consulted by `openFile`), and Markdown, reStructuredText and SVG files get IDEA's
+ * editor providers consulted by `openFile`), and Markdown files get IDEA's
  * Editor / Editor and Preview / Preview layouts around the text editor.
  */
 import { registerActions, type Action } from "@/platform/actions";
-import { getContext } from "@/platform/context";
 import { call, commands, isErrorKind, type FileProbe } from "@/platform/ipc";
-import { activeEditor, useEditorRegistry } from "@/editor/api";
+import { activeEditor } from "@/editor/api";
 import { openWithSystemApp } from "@/platform/fileManager";
 import { onFileTypesChange } from "@/platform/fileTypes";
 import { basename, useProject } from "@/platform/project";
 import { fileIconName, lazyComponent } from "@/ui";
 import {
-  provideMarkdownDraftEditor,
   registerEditorKind,
   registerExternalFileOpenHandler,
   registerFileEditorProvider,
-  registerMenuGroup,
   registerTextEditorWrapper,
   textEditorWrapperFor,
   useTextEditorWrappers,
@@ -34,9 +31,6 @@ import {
   isImagePath,
   isMarkdownPath,
   isMarkdownRevision,
-  isMdxPath,
-  isRstPath,
-  isSvgPath,
   wantsHexView,
 } from "./fileKinds";
 import { ImageViewer, toggleChessboard, toggleGrid, useImageViewers } from "./ImageViewer";
@@ -46,13 +40,8 @@ import { isMediaPath, MAX_MEDIA_SIZE } from "./previewMedia";
 import { registerMarkdownLiveSource } from "./markdown/live";
 import { setMarkdownMode, useMarkdownModes, useMarkdownSourceHidden } from "./markdown/modes";
 import type { LayoutMode } from "./layoutModes";
-import { registerSvgLiveSource } from "./svg/live";
-import { registerRstLiveSource } from "./rst/live";
-import { rstModes, RstLayoutActions } from "./rst/RstLayoutActions";
-import { SvgLayoutActions, svgModes } from "./svg/SvgEditor";
 import { MarkdownLayoutActions } from "./markdown/MarkdownLayoutActions";
 import { markdownPreviewFontActions } from "./markdown/previewFontActions";
-import { canExtractImages, extractImages, EXTRACT_IMAGES, EXTRACT_IMAGES_TITLE } from "./markdown/extractImages";
 
 const titleOf = (input: EditorInput) => basename(input.path ?? input.key);
 const iconOf = (input: EditorInput) => fileIconName(titleOf(input));
@@ -114,41 +103,15 @@ function imageActions(): Action[] {
 
 /**
  * The tab whose layout an Editor Only / Editor and Preview / Preview Only action sets: the one its
- * tab button passes, else the focused editor's when it's a Markdown, reStructuredText or SVG file.
+ * tab button passes, else the focused editor's when it's a Markdown file.
  */
-function layoutTarget(
-  arg: unknown = getContext().markdownDraftTab,
-): { tabId: string; set: (tabId: string, mode: LayoutMode) => void } | null {
-  if (typeof arg === "string") {
-    const set = svgModes.useModes.getState().byTab[arg]
-      ? svgModes.set
-      : rstModes.useModes.getState().byTab[arg]
-        ? rstModes.set
-        : setMarkdownMode;
-    return { tabId: arg, set };
-  }
+function layoutTarget(arg: unknown): { tabId: string; set: (tabId: string, mode: LayoutMode) => void } | null {
+  if (typeof arg === "string") return { tabId: arg, set: setMarkdownMode };
   const editor = activeEditor();
   const path = editor?.ctx.path ?? "";
   if (!editor?.tabId) return null;
-  if (isSvgPath(path)) return { tabId: editor.tabId, set: svgModes.set };
-  if (isRstPath(path)) return { tabId: editor.tabId, set: rstModes.set };
   if (isMarkdownPath(path) || useMarkdownModes.getState().byTab[editor.tabId])
     return { tabId: editor.tabId, set: setMarkdownMode };
-  return null;
-}
-
-function markdownLiveTarget(arg: unknown = getContext().markdownDraftTab): string | null {
-  if (typeof arg === "string") {
-    if (svgModes.useModes.getState().byTab[arg] || rstModes.useModes.getState().byTab[arg]) return null;
-    for (const ed of useEditorRegistry.getState().editors) {
-      if (ed.tabId === arg && isMdxPath(ed.ctx.path)) return null;
-    }
-    return arg;
-  }
-  const editor = activeEditor();
-  const path = editor?.ctx.path ?? "";
-  if (!editor?.tabId || isMdxPath(path)) return null;
-  if (isMarkdownPath(path) || useMarkdownModes.getState().byTab[editor.tabId]) return editor.tabId;
   return null;
 }
 
@@ -158,8 +121,8 @@ function markdownActions(): Action[] {
     title,
     category: "Markdown",
     icon,
-    keywords: ["markdown", "svg", "preview", "layout"],
-    when: "textEditorActive || markdownDraftTab",
+    keywords: ["markdown", "preview", "layout"],
+    when: "textEditorActive",
     enabled: ({ arg }) => !!layoutTarget(arg),
     run: ({ arg }) => {
       const target = layoutTarget(arg);
@@ -169,28 +132,7 @@ function markdownActions(): Action[] {
   return [
     mode("markdown.editorOnly", "Editor Only", "editor", "editor-only"),
     mode("markdown.editorAndPreview", "Editor and Preview", "split", "editor-preview"),
-    {
-      id: "markdown.livePreview",
-      title: "Live Preview",
-      category: "Markdown",
-      icon: "live-preview",
-      keywords: ["markdown", "live", "preview", "wysiwyg", "layout"],
-      when: "textEditorActive || markdownDraftTab",
-      enabled: ({ arg }) => !!markdownLiveTarget(arg),
-      run: ({ arg }) => {
-        const tabId = markdownLiveTarget(arg);
-        if (tabId) setMarkdownMode(tabId, "live");
-      },
-    },
     mode("markdown.previewOnly", "Preview Only", "preview", "preview-only"),
-    {
-      id: EXTRACT_IMAGES,
-      title: EXTRACT_IMAGES_TITLE,
-      category: "Markdown",
-      when: "textEditorActive && !editorReadOnly",
-      enabled: () => canExtractImages(),
-      run: extractImages,
-    },
   ];
 }
 
@@ -277,35 +219,8 @@ export function activate(): () => void {
       }),
       tabActions: MarkdownLayoutActions,
       useSourceHidden: useMarkdownSourceHidden,
-      findBarInSource: true,
     }),
     registerMarkdownLiveSource(),
-    provideMarkdownDraftEditor(
-      lazyComponent(() => import("./markdown/MarkdownDraftEditor").then((m) => m.MarkdownDraftEditor)),
-    ),
-    registerTextEditorWrapper({
-      id: "viewers.svg",
-      fallback: true,
-      matches: isSvgPath,
-      component: lazyComponent(() => import("./svg/SvgEditor").then((m) => m.SvgEditor)),
-      tabActions: SvgLayoutActions,
-      useSourceHidden: svgModes.useSourceHidden,
-    }),
-    registerSvgLiveSource(),
-    registerTextEditorWrapper({
-      id: "viewers.rst",
-      matches: isRstPath,
-      component: lazyComponent(() => import("./rst/RstEditor").then((m) => m.RstEditor)),
-      tabActions: RstLayoutActions,
-      useSourceHidden: rstModes.useSourceHidden,
-    }),
-    registerRstLiveSource(),
-    registerMenuGroup({
-      id: EXTRACT_IMAGES,
-      menus: ["editor"],
-      items: (_menu, { paths: [path] }) =>
-        path === activeEditor()?.ctx.path && canExtractImages() ? [{ kind: "action", action: EXTRACT_IMAGES }] : [],
-    }),
     registerActions([...imageActions(), ...markdownActions(), ...markdownPreviewFontActions()]),
   ];
   return () => disposers.reverse().forEach((d) => d());

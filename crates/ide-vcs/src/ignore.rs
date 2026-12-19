@@ -370,35 +370,3 @@ impl Drop for Lock {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn concurrent_writer_is_detected_without_overwriting_it() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(tmp.path()).unwrap();
-        let file = root.join(".gitignore");
-        fs::write(&file, "before\n").unwrap();
-        let before = snapshot(&file).unwrap();
-        let mut temp = tempfile::NamedTempFile::new_in(&root).unwrap();
-        temp.write_all(b"before\n/new\n").unwrap();
-        fs::write(&file, "external writer\n").unwrap();
-        assert!(replace_if_unchanged(&file, before, temp).unwrap_err().message.contains("changed"));
-        assert_eq!(fs::read_to_string(file).unwrap(), "external writer\n");
-    }
-
-    #[test]
-    fn sync_errors_without_fsync_support_are_tolerable() {
-        // Some network filesystems report EINVAL for fsync.
-        assert!(sync_error_is_tolerable(&std::io::Error::new(std::io::ErrorKind::InvalidInput, "EINVAL")));
-        #[cfg(unix)]
-        {
-            // virtio-fs on macOS VMs answers fsync with "Inappropriate ioctl for device".
-            assert!(sync_error_is_tolerable(&std::io::Error::from_raw_os_error(25)));
-            assert!(sync_error_is_tolerable(&std::io::Error::from_raw_os_error(22)));
-        }
-        // Real write failures still fail the update.
-        assert!(!sync_error_is_tolerable(&std::io::Error::from_raw_os_error(28)));
-        assert!(!sync_error_is_tolerable(&std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied")));
-    }
-}

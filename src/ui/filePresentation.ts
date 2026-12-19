@@ -45,7 +45,7 @@ async function flush() {
   const index = indexGeneration;
   changedBases.clear();
   try {
-    const results = await call(commands.jvmFilePresentations(batch.map(([p]) => p)));
+    const results: Array<{ path: string; presentation: JvmPresentation; bases?: string[] }> = [];
     if (gen !== epoch) return;
     const entries = new Map(cache.getState().entries);
     for (const [path, version] of batch) {

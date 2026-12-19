@@ -5,4 +5,3 @@ filenames = ["Makefile", "makefile", "GNUmakefile", "BSDmakefile", "Makefile.am"
 first-line = "^#!.*\\bmake\\b"
 line-comment = "#"
 indent = { tab-size = 4, insert-spaces = false }
-tree-sitter = "make"

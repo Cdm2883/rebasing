@@ -77,10 +77,7 @@ export function projectViewRoots(map: ReadonlyMap<string, ProjectViewRootContrib
 // ---------------------------------------------------------------------------
 // Context menu groups: features add items to the editor, project view and
 // editor tab context menus (IDEA's EditorPopupMenu / ProjectViewPopupMenu /
-// EditorTabPopupMenu / EditorGutterPopupMenu groups), e.g. "Run 'hi.ts'" from features/run.
-// `openIn` is the Open In › submenu those three menus share (Browser › from features/web).
-// `stopProcess` is the Stop chooser (as IDEA): one item per running process
-// a feature can stop (features/run: run sessions, features/debugger: debug sessions).
+// EditorTabPopupMenu / EditorGutterPopupMenu groups).
 // `selectIn` is the Select In chooser (⌥F1): targets for a file besides the project view.
 // `new` is the New popup / New › submenu (IDEA's NewGroup): file kinds a feature creates
 // in `paths[0]`, the target directory (features/templates: file templates, http-client: HTTP Request).

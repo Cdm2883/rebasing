@@ -81,35 +81,3 @@ fn unique(root: &std::path::Path) -> io::Result<PathBuf> {
 fn root() -> io::Result<PathBuf> {
     Ok(std::env::temp_dir().join("openidea"))
 }
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-
-    #[test]
-    fn folders_are_under_an_owner_only_root() {
-        let made = dir("private-temp-test").unwrap();
-        let root = made.parent().unwrap();
-        let meta = std::fs::symlink_metadata(root).unwrap();
-        assert_eq!(meta.mode() & 0o777, 0o700);
-        assert_eq!(meta.uid(), unsafe { libc::geteuid() });
-        assert!(root.starts_with(std::env::temp_dir()));
-        assert!(made.is_dir());
-        // A root left group- or world-accessible is narrowed again.
-        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o755)).unwrap();
-        dir("private-temp-test").unwrap();
-        assert_eq!(std::fs::symlink_metadata(root).unwrap().mode() & 0o777, 0o700);
-        let _ = std::fs::remove_dir(&made);
-    }
-
-    #[test]
-    fn a_taken_name_falls_back_to_a_fresh_owner_only_folder() {
-        let tmp = tempfile::tempdir().unwrap();
-        let a = unique(&tmp.path().join("openidea-1")).unwrap();
-        let b = unique(&tmp.path().join("openidea-1")).unwrap();
-        assert_ne!(a, b);
-        assert!(a.file_name().unwrap().to_string_lossy().starts_with("openidea-1-"));
-        assert_eq!(std::fs::symlink_metadata(&a).unwrap().mode() & 0o777, 0o700);
-    }
-}

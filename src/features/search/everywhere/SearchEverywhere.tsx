@@ -40,7 +40,7 @@ import {
   T,
 } from "@/ui";
 import { useFileDecoration } from "@/workbench/contributions";
-import { highlightTokens, languageForPath, type CodeToken } from "@/editor/lsp/markdown";
+import { highlightTokens, languageForPath, type CodeToken } from "@/editor/markdown";
 import { badgeKind, basename, openInListOrder, openLocation, projectRoot, relDir } from "../common/open";
 import { parseLocationQuery } from "../common/query";
 import { useFormFactor } from "@/platform/formFactor";

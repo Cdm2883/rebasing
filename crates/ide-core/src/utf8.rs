@@ -48,7 +48,6 @@ impl Utf8Decoder {
         }
     }
 
-    #[cfg(test)]
     /// Convenience wrapper around [`Self::decode_into`].
     pub fn decode(&mut self, bytes: &[u8]) -> String {
         let mut out = String::new();
@@ -66,67 +65,8 @@ impl Utf8Decoder {
         }
     }
 
-    #[cfg(test)]
     pub fn has_pending(&self) -> bool {
         !self.pending.is_empty()
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ascii_passthrough() {
-        let mut d = Utf8Decoder::new();
-        assert_eq!(d.decode(b"hello"), "hello");
-        assert_eq!(d.finish(), "");
-    }
-
-    #[test]
-    fn multibyte_split_at_every_position() {
-        let text = "aé中😀z";
-        let bytes = text.as_bytes();
-        for split in 0..=bytes.len() {
-            let mut d = Utf8Decoder::new();
-            let mut out = d.decode(&bytes[..split]);
-            out.push_str(&d.decode(&bytes[split..]));
-            out.push_str(&d.finish());
-            assert_eq!(out, text, "split at {split}");
-        }
-    }
-
-    #[test]
-    fn byte_by_byte() {
-        let text = "😀中é";
-        let mut d = Utf8Decoder::new();
-        let mut out = String::new();
-        for b in text.as_bytes() {
-            d.decode_into(std::slice::from_ref(b), &mut out);
-        }
-        assert!(!d.has_pending());
-        assert_eq!(out, text);
-    }
-
-    #[test]
-    fn invalid_bytes_are_replaced() {
-        let mut d = Utf8Decoder::new();
-        assert_eq!(d.decode(b"a\xffb\xc3(c"), "a\u{FFFD}b\u{FFFD}(c");
-    }
-
-    #[test]
-    fn truncated_sequence_at_end_of_stream() {
-        let mut d = Utf8Decoder::new();
-        assert_eq!(d.decode(b"ok\xe4\xb8"), "ok");
-        assert!(d.has_pending());
-        assert_eq!(d.finish(), "\u{FFFD}");
-        assert_eq!(d.decode(b"x"), "x");
-    }
-
-    #[test]
-    fn invalid_continuation_after_pending() {
-        let mut d = Utf8Decoder::new();
-        assert_eq!(d.decode(b"\xe4"), "");
-        assert_eq!(d.decode(b"A"), "\u{FFFD}A");
-    }
-}

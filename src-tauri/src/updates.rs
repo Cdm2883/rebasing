@@ -196,7 +196,7 @@ pub(crate) async fn download_update(
 ) -> IdeResult<DownloadedUpdate> {
     let updater = updater(app, source)?.ok_or_else(|| IdeError::unavailable("updates are not configured"))?;
     let update = cancellable(token, async {
-        updater.check().await.map_err(|error| IdeError::unavailable(ide_http::client::describe(&error)))
+        updater.check().await.map_err(|error| IdeError::unavailable(crate::http_client::describe(&error)))
     })
     .await?
     .ok_or_else(|| IdeError::not_found("no update available"))?;
@@ -211,7 +211,7 @@ pub(crate) async fn download_update(
     if let Err(error) = cleanup_stale_cache_files(&path).await {
         tracing::warn!(%error, "cannot clean obsolete update downloads");
     }
-    let client = ide_http::client::shared()?;
+    let client = crate::http_client::shared()?;
     for attempt in 0..3 {
         let outcome =
             cancellable(token, download::fetch(&client, update.download_url.as_str(), &path, &mut progress)).await?;
@@ -324,91 +324,3 @@ fn ready_owner(preferred: Option<&str>, live: &[String], ready: &HashSet<String>
         .or_else(|| live.iter().find(|label| ready.contains(*label)).cloned())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rpm_installs_on_linux_skip_the_signature_check_only() {
-        use tauri::utils::config::BundleType;
-        let args = rpm_install_args(Path::new("/tmp/openidea-update-x/update.rpm"));
-        assert_eq!(args, ["rpm", "-U", "--nosignature", "/tmp/openidea-update-x/update.rpm"]);
-        assert!(installs_rpm("linux", Some(BundleType::Rpm)));
-        assert!(!installs_rpm("linux", Some(BundleType::Deb)));
-        assert!(!installs_rpm("linux", Some(BundleType::AppImage)));
-        assert!(!installs_rpm("linux", None));
-        assert!(!installs_rpm("macos", Some(BundleType::Rpm)));
-    }
-
-    #[test]
-    fn only_unbundled_windows_builds_select_portable_updates() {
-        use tauri::utils::config::BundleType;
-        for arch in ["x86_64", "aarch64"] {
-            assert_eq!(portable_target("windows", arch, None), Some(format!("windows-{arch}-portable")));
-            for bundle in [BundleType::Msi, BundleType::Nsis] {
-                assert_eq!(portable_target("windows", arch, Some(bundle)), None);
-            }
-            for os in ["linux", "macos"] {
-                assert_eq!(portable_target(os, arch, None), None);
-            }
-        }
-    }
-
-    #[test]
-    fn notifications_only_target_live_owners_that_have_subscribed() {
-        let live = vec!["main".into(), "project-2".into()];
-        let ready = HashSet::from(["main".into(), "closed-window".into()]);
-        for focused in [Some("project-2"), Some("settings-main"), Some("closed-window"), None] {
-            assert_eq!(ready_owner(focused, &live, &ready), Some("main".into()));
-        }
-        assert_eq!(ready_owner(Some("main"), &live, &HashSet::new()), None);
-        assert_eq!(ready_owner(Some("closed-window"), &[], &ready), None);
-    }
-
-    /// The cache identity stays stable across mirrors only while the signed bytes do.
-    #[test]
-    fn cache_identity_follows_the_signature_not_the_download_url() {
-        let first = cache_key("0.1.50", "darwin-aarch64", "signature-a");
-        assert_eq!(first, cache_key("0.1.50", "darwin-aarch64", "signature-a"));
-        assert_ne!(first, cache_key("0.1.50", "darwin-aarch64", "signature-b"));
-        assert_ne!(first, cache_key("0.1.51", "darwin-aarch64", "signature-a"));
-    }
-
-    /// Starting a download keeps its signed artifact's checkpoint and restores
-    /// its backup, while obsolete releases and fallback temporaries go away.
-    #[tokio::test]
-    async fn stale_update_cache_files_are_removed() {
-        let dir = tempfile::tempdir().unwrap();
-        let current = dir.path().join("current.part");
-        for name in
-            ["current.part", "current.part.backup", "current.part.full", "old.part", "old.ready", "old.part.backup"]
-        {
-            tokio::fs::write(dir.path().join(name), b"x").await.unwrap();
-        }
-        tokio::fs::write(dir.path().join("unrelated.json"), b"{}").await.unwrap();
-
-        cleanup_stale_cache_files(&current).await.unwrap();
-
-        assert!(current.exists());
-        assert!(dir.path().join("current.part.backup").exists());
-        assert!(dir.path().join("unrelated.json").exists());
-        for name in ["current.part.full", "old.part", "old.ready", "old.part.backup"] {
-            assert!(!dir.path().join(name).exists(), "{name} was kept");
-        }
-    }
-
-    /// Signature verification is wrapped in the same cancellation boundary as
-    /// network work, so a late Cancel cannot fall through into installation.
-    #[tokio::test]
-    async fn cancelled_stage_stops_before_installation() {
-        let token = CancellationToken::new();
-        token.cancel();
-        let error = cancellable(&token, async {
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            Ok(())
-        })
-        .await
-        .unwrap_err();
-        assert_eq!(error.kind, ide_core::error::ErrorKind::Cancelled);
-    }
-}

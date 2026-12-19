@@ -169,25 +169,6 @@ async function openRecentNow(
     });
     return false;
   }
-  if (import.meta.env.VITE_OPENIDEA_PHONE) {
-    const { switchPhoneProject, lastPhoneProject, openPhoneProject } = await import("@/phone/project");
-    const switching = switchPhoneProject(project.path);
-    if (switching) return switching;
-    if (lastPhoneProject() === project.path) return true;
-    if (!(await confirmLeaveProject(false))) return false;
-    useRecent.setState({ opening: project.path });
-    try {
-      const next = await openPhoneProject(project.path);
-      useProject.setState({ project: next, settings: next.settings, lightEdit: false });
-      return true;
-    } catch (e) {
-      maybeEditorService()?.cancelClose?.();
-      notifications().notify({ level: "error", title: tx`Cannot open ${project.name}`, body: failure(e).message });
-      return false;
-    } finally {
-      useRecent.setState({ opening: null });
-    }
-  }
   const remote = await resolveRemoteLocation(project.path);
   if (remote) return openRemote(project, remote, override);
   const current = useProject.getState().project;

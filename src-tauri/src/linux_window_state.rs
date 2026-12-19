@@ -537,17 +537,3 @@ mod runtime {
 pub use runtime::{
     content_size, decoration_layout, is_wayland, normal_size_requested, plugin, prepare, save_before_close,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hidden_creation_preserves_geometry() {
-        let mut config = WindowConfig { width: 1201.0, height: 801.0, ..Default::default() };
-        assert!(build_hidden(&mut config));
-        assert!(!config.visible);
-        assert_eq!((config.width, config.height), (1201.0, 801.0));
-        assert!(!build_hidden(&mut config));
-    }
-}

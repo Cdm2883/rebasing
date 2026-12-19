@@ -1,7 +1,7 @@
 import type { EditorInput, OpenEditorTab, ToolWindowContribution } from "@/workbench/contributions";
 import type { OutlineItem } from "@/platform/ipc";
 import { formatTimestamp } from "@/platform/dateFormat";
-import type { CodeToken } from "@/editor/lsp/markdown";
+import type { CodeToken } from "@/editor/markdown";
 import { basename, relDir, symbolDisplayName } from "../common/open";
 import type { RecentLocation } from "../common/locations";
 import { matchText } from "../common/rank";

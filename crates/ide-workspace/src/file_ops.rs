@@ -1,43 +1,36 @@
-//! Project-aware file operations. Plain files retain the VFS behavior; project
-//! rules may expand a resource operation before the common transaction runs.
+//! File operations: copy, move, rename and delete through the VFS, with the
+//! common move transaction and rollback for batches.
 
 use crate::FileMove;
 use ide_core::{IdeError, IdeResult, WorkspaceEdit};
 use std::path::{Path, PathBuf};
 
-mod project;
-
 pub fn copy(from: &Path, to: &Path) -> IdeResult<()> {
-    project::copy(from, to).unwrap_or_else(|| ide_vfs::copy(from, to))
+    ide_vfs::copy(from, to)
 }
 
 /// Moves to the Trash; fails with `ErrorData::TrashUnavailable` rather than deleting permanently.
 pub fn delete(path: &Path) -> IdeResult<()> {
-    project::delete(path).unwrap_or_else(|| ide_vfs::delete(path))
+    ide_vfs::delete(path)
 }
 
-/// Deletes without the Trash, with the same project rules (a Unity asset takes its `.meta`).
+/// Deletes without the Trash.
 pub fn delete_permanently(path: &Path) -> IdeResult<()> {
-    project::delete_permanently(path).unwrap_or_else(|| ide_vfs::delete_permanently(path))
+    ide_vfs::delete_permanently(path)
 }
 
 /// Files Local History must capture before deletion.
 pub fn deletion_paths(path: &Path) -> IdeResult<Vec<PathBuf>> {
-    project::deletion_paths(path).unwrap_or_else(|| Ok(vec![path.to_path_buf()]))
+    Ok(vec![path.to_path_buf()])
 }
 
 pub fn rename(from: &Path, to: &Path) -> IdeResult<()> {
-    if !project::has_move_rules(from, to) {
-        return ide_vfs::rename(from, to);
-    }
-    let moves = expand_moves(&[FileMove { from: from.into(), to: to.into() }])?;
-    move_files(&moves)
+    ide_vfs::rename(from, to)
 }
 
 pub fn expand_moves(moves: &[FileMove]) -> IdeResult<Vec<FileMove>> {
-    let expanded = project::expand_moves(moves)?;
-    validate_moves(&expanded)?;
-    Ok(expanded)
+    validate_moves(moves)?;
+    Ok(moves.to_vec())
 }
 
 fn path_key(path: &Path) -> PathBuf {
@@ -65,7 +58,7 @@ fn validate_moves(moves: &[FileMove]) -> IdeResult<()> {
 }
 
 pub(crate) fn move_files(moves: &[FileMove]) -> IdeResult<()> {
-    execute_moves(moves, &|from, to| project::rename_entry(from, to).unwrap_or_else(|| ide_vfs::rename(from, to)))
+    execute_moves(moves, &ide_vfs::rename)
 }
 
 /// Executes an expanded batch. Rollback never overwrites a newly occupied path;
@@ -91,10 +84,10 @@ pub(crate) fn execute_moves(moves: &[FileMove], rename: &dyn Fn(&Path, &Path) ->
     Ok(())
 }
 
-pub(crate) fn validate_workspace_edit_paths(edit: &WorkspaceEdit) -> IdeResult<()> {
-    project::validate_workspace_edit_paths(edit)
+pub(crate) fn validate_workspace_edit_paths(_edit: &WorkspaceEdit) -> IdeResult<()> {
+    Ok(())
 }
 
-pub(crate) fn expand_workspace_edit(edit: &mut WorkspaceEdit) -> IdeResult<()> {
-    project::expand_workspace_edit(edit)
+pub(crate) fn expand_workspace_edit(_edit: &mut WorkspaceEdit) -> IdeResult<()> {
+    Ok(())
 }

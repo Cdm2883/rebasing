@@ -25,7 +25,7 @@ import type { StagingRange } from "./stagingRange";
 
 type GitDiffSide =
   /** File content at a git revision (`HEAD`, `:0` = index, a commit id, `<id>^`). */
-  | { type: "rev"; rev: string; path?: string; label?: string; svn?: { repo: string; path: string } }
+  | { type: "rev"; rev: string; path?: string; label?: string }
   /** The working file (unsaved editor buffer included). */
   | { type: "worktree"; label?: string; labelDetail?: string };
 
@@ -119,7 +119,7 @@ export function oneSided(data: Pick<DiffData, "left" | "right">): boolean {
 export function sideKey(s: DiffSide): string {
   switch (s.type) {
     case "rev":
-      return s.svn ? `svn:${s.rev}:${s.svn.repo}:${s.svn.path}` : `rev:${s.rev}:${s.path ?? ""}`;
+      return `rev:${s.rev}:${s.path ?? ""}`;
     case "worktree":
       return "wt";
     case "file":
@@ -448,19 +448,16 @@ export function commitFileDiffData(
 export function revisionChangeDiffData(change: RevisionChange, root = currentRepoRoot()): DiffData {
   const path = joinRoot(change.path, root);
   const { before, after } = change;
-  const svnPath = (path: string) =>
-    root && path.startsWith("/") && vcsKindOf(root) === "subversion" ? { svn: { repo: root, path } } : {};
   const left: DiffSide = before
     ? {
         type: "rev",
         rev: before,
         path: change.oldPath ? joinRoot(change.oldPath, root) : undefined,
         label: before.slice(0, 8),
-        ...svnPath(change.oldPath ?? change.path),
       }
     : { type: "text", text: "", label: "(does not exist)", absent: true };
   const right: DiffSide = after
-    ? { type: "rev", rev: after, label: after.slice(0, 8), ...svnPath(change.path) }
+    ? { type: "rev", rev: after, label: after.slice(0, 8) }
     : { type: "text", text: "", label: "(deleted)", absent: true };
   return { path, left, right };
 }
@@ -472,31 +469,17 @@ const agentBases = new WeakMap<DiffSide, { path: string; text: Promise<string | 
 export async function readDiffSide(path: string, side: DiffSide): Promise<string | null> {
   switch (side.type) {
     case "rev":
-      if (side.svn) return call(commands.svnRepositoryFileAt(side.svn.repo, side.svn.path, side.rev));
       return call(commands.vcsFileAt(side.path ?? path, side.rev));
     case "worktree": {
       const text = await readWorkingText(path);
-      // A working copy's folder (a row for its properties) has no text on disk: its side is
-      // its properties, as the working copy reads them.
-      if (text === null && vcsKindOf(repoOf(path)) !== "git") {
-        return call(commands.vcsFileAt(path, "WT")).catch(() => null);
-      }
       return text;
     }
     case "file":
       return readWorkingText(side.path);
     case "text":
       return side.absent ? null : side.text;
-    case "agentBase": {
-      const cached = agentBases.get(side);
-      if (cached?.path === path) return cached.text;
-      const text = call(commands.agentBaseText(side.task, path, null)).catch(() => {
-        agentBases.delete(side);
-        return null;
-      });
-      agentBases.set(side, { path, text });
-      return text;
-    }
+    case "agentBase":
+      return null;
     case "history":
       return call(commands.historyContent(side.id));
   }
@@ -514,7 +497,6 @@ export async function loadSide(path: string, side: DiffSide): Promise<string> {
 export async function loadSideMode(path: string, side: DiffSide): Promise<string | null> {
   switch (side.type) {
     case "rev":
-      if (side.svn) return null;
       return call(commands.vcsFileMode(side.path ?? path, side.rev)).catch(() => null);
     case "worktree":
       return call(commands.vcsFileMode(path, "WT")).catch(() => null);

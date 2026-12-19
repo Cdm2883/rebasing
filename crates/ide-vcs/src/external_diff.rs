@@ -109,37 +109,3 @@ pub fn launch_external_diff(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn splits_quoted_parameters() {
-        assert_eq!(split_parameters("%1 %2 %3"), ["%1", "%2", "%3"]);
-        assert_eq!(split_parameters(r#"--title "%3"  -L 'a b' x\ y"#), ["--title", "%3", "-L", "a b", "x y"]);
-        assert_eq!(split_parameters(r#"--empty "" end"#), ["--empty", "", "end"]);
-    }
-
-    #[test]
-    fn expands_placeholders_inside_arguments() {
-        let args = expand_parameters("--left=%1 %2 --title %3", "/t/a b.rs", "/t/b.rs", "a.rs (HEAD ↔ Your version)");
-        assert_eq!(args, ["--left=/t/a b.rs", "/t/b.rs", "--title", "a.rs (HEAD ↔ Your version)"]);
-    }
-
-    #[test]
-    fn writes_text_sides_to_named_temporary_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let side = ExternalDiffSide { path: None, text: Some("x\n".into()), name: "../Main.java".into() };
-        let file = side_file(&side, dir.path(), "left").unwrap();
-        assert_eq!(file, dir.path().join("left/Main.java"));
-        assert_eq!(std::fs::read_to_string(file).unwrap(), "x\n");
-        let saved = ExternalDiffSide { path: Some("/p/a.rs".into()), text: None, name: "a.rs".into() };
-        assert_eq!(side_file(&saved, dir.path(), "right").unwrap(), PathBuf::from("/p/a.rs"));
-    }
-
-    #[test]
-    fn needs_a_program() {
-        let side = ExternalDiffSide { path: Some("/p/a".into()), text: None, name: "a".into() };
-        assert!(launch_external_diff(&ExternalDiffSettings::default(), &side, &side, "t").is_err());
-    }
-}

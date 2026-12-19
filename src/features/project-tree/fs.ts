@@ -6,7 +6,6 @@ import type { FileEntry } from "@/bindings";
 import { notifyFileOperation } from "@/platform/fileOps";
 import { toBase64 } from "@/platform/base64";
 import { call, commands, emitLocalIdeEvent, isTauri, IpcError, nextRequestId } from "@/platform/ipc";
-import { isRemoteWindow } from "@/platform/remote";
 import { invokeLocal } from "@/platform/tauriCore";
 import { tx } from "@/platform/i18n";
 import { upsertTask } from "@/workbench/tasks";
@@ -52,20 +51,9 @@ export const tauriFs: ProjectFs = {
     notifyFileOperation({ kind: "created", paths: [to] });
   },
   sameFile: (a, b) => call(commands.fsSameFile(a, b)),
-  importLocal: async (from, to, upload) => {
-    if (!isRemoteWindow()) {
-      await tauriFs.copy(from, to);
-      return [];
-    }
-    const batch = upload ?? beginLocalImport();
-    try {
-      const request = batch.start(from);
-      const skipped = await call(commands.remoteImportLocal(from, to, request));
-      notifyFileOperation({ kind: "created", paths: [to] });
-      return skipped;
-    } finally {
-      if (!upload) batch.finish();
-    }
+  importLocal: async (from, to) => {
+    await tauriFs.copy(from, to);
+    return [];
   },
 };
 

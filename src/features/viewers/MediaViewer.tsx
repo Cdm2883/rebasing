@@ -1,8 +1,7 @@
 /**
  * Audio and video files, played by the webview with its own controls. The file is read in ranges
- * like the media of the MDX preview and played from a `blob:` URL (the CSP allows those for
- * media); for a format the webview can't decode, the toolbar opens the hex view or the
- * associated application.
+ * and played from a `blob:` URL (the CSP allows those for media); for a format the webview can't
+ * decode, the toolbar opens the hex view or the associated application.
  */
 import { useEffect, useRef, useState } from "react";
 import { executeAction, getAction } from "@/platform/actions";

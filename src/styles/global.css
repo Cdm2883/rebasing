@@ -267,7 +267,7 @@ a:hover {
 /* Syntax colours for read-only previews and result lines: the `tok-*` classes
    CodeMirror's `classHighlighter` emits (`codeHighlighter`/`tokenSpans`). One
    shared set instead of a copy per view module; editor tooltips have the same
-   colours scoped to their DOM in editor/lsp/theme.ts. The main editor is
+   colours scoped to their DOM. The main editor is
    unaffected: it colours itself with the inline `HighlightStyle` in
    editor/core/cm/highlight.ts. */
 .tok-keyword,

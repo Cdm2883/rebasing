@@ -5,26 +5,6 @@ line-comment = "//"
 block-comment = ["/*", "*/"]
 indent = { tab-size = 4, insert-spaces = true }
 ui-mode = "Rust"
-tree-sitter = "rust"
-scratch-template = '''
-fn main() {
-    $END$
-}
-'''
 
-# Rainbow brackets › angle: editor syntax nodes whose `<` `>` pair up (never comparisons).
 [rainbow-brackets]
 angle = ["TypeArgList", "TypeParamList"]
-
-[[language-servers]]
-name = "rust-analyzer"
-command = "rust-analyzer"
-root-markers = ["Cargo.toml", "rust-project.json"]
-install-hint = "rustup component add rust-analyzer"
-
-[debugger]
-adapter = "codelldb"
-command = "codelldb"
-args = ["--port", "${port}"]
-transport = "tcp"
-install-hint = "Install CodeLLDB in Settings › Languages & Frameworks › Language Servers"

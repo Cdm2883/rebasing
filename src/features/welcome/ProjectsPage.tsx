@@ -5,7 +5,7 @@ import { executeAction, useActions } from "@/platform/actions";
 import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
 import { useRemoteProgress } from "@/platform/remote";
-import { stageLabel } from "@/features/remote-dev/model";
+import { remoteStageLabel as stageLabel } from "@/platform/remote";
 import {
   Button,
   HighlightedText,

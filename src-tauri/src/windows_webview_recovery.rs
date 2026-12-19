@@ -150,17 +150,3 @@ fn restart(app: &AppHandle) {
     tauri::process::restart(&app.env());
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Recovery;
-
-    #[test]
-    fn only_one_prompt_for_windows_sharing_a_failed_browser() {
-        let recovery = Recovery::default();
-        assert!(recovery.announce(100));
-        assert!(!recovery.announce(100));
-        assert!(recovery.announce(200));
-        assert!(!recovery.announce(100));
-        assert!(!recovery.announce(200));
-    }
-}

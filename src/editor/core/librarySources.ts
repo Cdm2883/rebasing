@@ -50,33 +50,12 @@ async function retrieve(path: string, choose: boolean) {
     try {
       const prevOrigin = getLibrarySourceOrigin(path);
       const jar = prevOrigin ? sourceOriginBinaryJar(prevOrigin) : null;
-      const location = await call(commands.lspLibrarySources(request, path, pos, sources));
-      if (useProject.getState().project !== project) return;
+      void request; void pos; void sources;
+      const location = null;
       if (!location) {
         useSourceState.setState({ [path]: { message: "Sources not found" } });
         return;
       }
-      if (ipcPath(location.path) === ipcPath(path)) {
-        // java-analyzer rewrites stub files for the jar in place: reload open buffers and refresh origins.
-        const others = invalidateLibrarySourceOriginsForJar(jar, path);
-        const open = new Set(editor.openPaths?.() ?? []);
-        const toReload = [path, ...others].filter((p) => open.has(p));
-        if (toReload.length) await editor.reloadFromDisk?.(toReload);
-        for (const p of toReload) void requestLibrarySourceOrigin(p, true);
-        if (!open.has(path) || editor.activePath() !== path) return;
-        await editor.openFile(location.path, {
-          selection: { line: location.range.start.line, col: location.range.start.col },
-        });
-        return;
-      }
-      invalidateVirtualDocument(path);
-      if (!editor.openPaths?.().includes(path)) return;
-      // Do not take focus back if the user navigated elsewhere during the download.
-      if (editor.activePath() !== path) return;
-      await editor.openFile(location.path, {
-        selection: { line: location.range.start.line, col: location.range.start.col },
-      });
-      if (editor.activePath() === location.path) await editor.closePath?.(path);
     } finally {
       off();
     }
@@ -159,17 +138,9 @@ export function useLibrarySources(path: string, decompiled: boolean) {
   const materializedJar = !!(origin?.decompiled && sourceOriginBinaryJar(origin));
   const choose = decompiled && !!project?.trusted && (isVirtualJar || materializedJar);
   useEffect(() => {
-    let current = true;
-    if (choose)
-      void call(commands.lspCanDownloadSources(path)).then(
-        (supported) => {
-          if (current) setSupport({ path, project, download: supported });
-        },
-        () => {},
-      );
-    return () => {
-      current = false;
-    };
+    // Downloading library sources relied on language-server support, which is
+    // not part of this Git client.
+    setSupport(null);
   }, [path, choose, project]);
   const download = choose && support?.path === path && support.project === project && support.download;
   return { download, choose, busy: state?.request !== undefined, message: state?.message };

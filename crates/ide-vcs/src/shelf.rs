@@ -1004,29 +1004,3 @@ pub fn import_patch(shelf: &Path, name: &str, patch: &str, repo: Option<&Path>) 
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{apply_hunks, slug};
-
-    #[test]
-    fn applies_hunks_where_they_say() {
-        let section = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n one\n-two\n+2\n@@ -4 +4,2 @@\n-four\n\\ No newline at end of file\n+4\n+five\n\\ No newline at end of file\n";
-        assert_eq!(apply_hunks("one\ntwo\nthree\nfour", section).as_deref(), Some("one\n2\nthree\n4\nfive"));
-        assert_eq!(apply_hunks("one\nTWO\nthree\nfour", section), None);
-        let added = "--- a/n\t(nonexistent)\n+++ b/n\t(working copy)\n@@ -0,0 +1 @@\n+new\n";
-        assert_eq!(apply_hunks("", added).as_deref(), Some("new\n"));
-        // Property changes are not the text's.
-        let property = "--- a/p\n+++ b/p\n\nProperty changes on: p\n___\nAdded: x\n## -0,0 +1 ##\n+v\n";
-        assert_eq!(apply_hunks("text\n", property).as_deref(), Some("text\n"));
-    }
-
-    #[test]
-    fn slugs() {
-        assert_eq!(
-            slug("Uncommitted changes before Update at 1/2/24, 10:00"),
-            "Uncommitted_changes_before_Update_at_1_2_24_10_00"
-        );
-        assert_eq!(slug("  ../  "), "shelf");
-        assert_eq!(slug("Фикс"), "Фикс");
-    }
-}

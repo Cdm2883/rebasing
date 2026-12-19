@@ -748,7 +748,6 @@ function TwoPaneDiff({
       // file nobody else has open closes with the pane, and the backend drops
       // the session's bookkeeping with the document.
       queueMicrotask(() => {
-        if (isTauri() && useDocMeta.getState()[path]) void commands.lspRestoreRevision(path).catch(() => {});
       });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

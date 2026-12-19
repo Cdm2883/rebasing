@@ -188,13 +188,7 @@ fn refresh_document(project: &Project, doc: DocId, target: &RevisionTarget) -> I
         project
             .documents
             .replace_virtual_if_changed(doc, &text, &encoding, has_bom, chosen.as_deref(), || !closed.is_cancelled())?;
-    // The servers may hold the old revision's text for a click in the pane: give them back the
-    // working copy, unless a revision request is running on it. That request puts the working
-    // copy back when it ends (a click, a search) or keeps its session, and the next one swaps the
-    // pane's new text in, since a swap compares the texts.
-    if changed && project.lsp.is_swapped(&path) {
-        project.lsp.restore_revision_path(&path, true, None);
-    }
+    let _ = changed;
     Ok(())
 }
 
@@ -203,60 +197,3 @@ fn is_object_id(revision: &str) -> bool {
     matches!(revision.len(), 40 | 64) && revision.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn idle_changes_are_counted_without_scheduling_a_revision_read() {
-        let revisions = RevisionDocuments::new(tokio::runtime::Handle::current());
-        let docs = ide_workspace::Documents::new(
-            Arc::new(|_: IdeEvent| {}),
-            Box::new(|_, _| ide_core::LanguageId::new("txt")),
-        );
-        docs.add_observer(revisions.clone());
-        let open = |revision: &str| {
-            let payload = serde_json::json!({"repo": "/repo", "revision": revision, "path": "file"}).to_string();
-            let hex: String = payload.bytes().map(|b| format!("{b:02x}")).collect();
-            docs.open_virtual(
-                &format!("git-revision:{hex}/file"),
-                ide_core::LanguageId::new("txt"),
-                "",
-                "utf-8",
-                false,
-                true,
-            )
-            .unwrap()
-            .id
-        };
-        let before = revisions.changes();
-        assert_eq!(revisions.request(), None);
-        assert_ne!(revisions.changes(), before);
-        open(&"a".repeat(40));
-        assert_eq!(revisions.request(), None);
-        let head = open("HEAD");
-        assert_eq!(open("HEAD"), head);
-        docs.close(head);
-        assert!(revisions.request().is_some());
-        revisions.refresh().await;
-        docs.release_client_refs();
-        assert_eq!(revisions.request(), None);
-    }
-
-    #[test]
-    fn only_a_full_object_id_names_a_fixed_blob() {
-        for (revision, fixed) in [
-            ("0123456789abcdef0123456789abcdef01234567", true),
-            (&*"ab".repeat(32), true),
-            ("HEAD", false),
-            ("main", false),
-            ("HEAD~1", false),
-            ("v1.2", false),
-            ("stash@{0}", false),
-            ("0123456", false),
-            ("0123456789abcdef0123456789abcdef0123456z", false),
-        ] {
-            assert_eq!(is_object_id(revision), fixed, "{revision}");
-        }
-    }
-}

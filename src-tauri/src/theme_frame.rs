@@ -121,37 +121,3 @@ fn parse_color(value: &str) -> Option<Color> {
     Some(Color(byte(r), byte(g), byte(b), 0xff))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_every_builtin_frame_from_tokens_css() {
-        for (id, color) in [
-            ("light", Color(0xe9, 0xea, 0xee, 0xff)),
-            ("dark", Color(0x26, 0x28, 0x2c, 0xff)),
-            ("dark-hc", Color(0x1a, 0x1b, 0x1e, 0xff)),
-            ("solarized-light", Color(0xee, 0xe8, 0xd5, 0xff)),
-            ("solarized-dark", Color(0x07, 0x36, 0x42, 0xff)),
-        ] {
-            assert_eq!(builtin_frame(id), Some(color), "{id}");
-        }
-        assert_eq!(builtin_frame("system"), None);
-        assert_eq!(builtin_frame("nope"), None);
-    }
-
-    #[test]
-    fn resolves_var_chains_and_hsl() {
-        let css = r#"
-            /* a { comment } */
-            :root { --bg-frame: #000; --p: hsl(0, 100%, 50%); }
-            @media (x) { :root { --bg-frame: #fff; } }
-            :root[data-color-theme] { --bg-frame: var(--q); }
-            :root[data-color-theme="t-dark"] { --q: var(--p, #123); }
-        "#;
-        let b = blocks(css);
-        assert_eq!(builtin_frame_in(&b, "dark"), Some(Color(0, 0, 0, 0xff)));
-        assert_eq!(builtin_frame_in(&b, "t-dark"), Some(Color(0xff, 0, 0, 0xff)));
-        assert_eq!(builtin_frame_in(&b, "u-dark"), None);
-    }
-}

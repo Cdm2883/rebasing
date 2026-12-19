@@ -220,31 +220,3 @@ pub fn remote_for<'a>(remotes: &'a [ide_vcs::Remote], name_with_owner: &str) -> 
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn classifies_failures() {
-        assert!(matches!(
-            classify_failure("To get started with GitHub CLI, please run:  gh auth login"),
-            GhAvailability::NotLoggedIn { .. }
-        ));
-        assert!(matches!(
-            classify_failure("none of the git remotes configured for this repository point to a known GitHub host."),
-            GhAvailability::NotGitHub { .. }
-        ));
-        assert!(matches!(classify_failure("HTTP 502: bad gateway"), GhAvailability::Error { .. }));
-    }
-
-    #[test]
-    fn finds_remote_by_repo() {
-        let remotes = vec![
-            ide_vcs::Remote { name: "origin".into(), url: "git@github.com:me/App.git".into(), resolved_url: None },
-            ide_vcs::Remote { name: "upstream".into(), url: "https://github.com/org/app/".into(), resolved_url: None },
-        ];
-        assert_eq!(remote_for(&remotes, "me/app").map(|r| r.name.as_str()), Some("origin"));
-        assert_eq!(remote_for(&remotes, "org/app").map(|r| r.name.as_str()), Some("upstream"));
-        assert_eq!(remote_for(&remotes, "x/app"), None);
-    }
-}

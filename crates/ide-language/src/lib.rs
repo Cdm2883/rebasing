@@ -1,41 +1,24 @@
-//! Language registry and syntax-tree powered structure.
+//! Language registry: language descriptions and file type detection.
 //!
 //! Every language is described by `languages/<id>.toml` at the repo root
-//! (embedded at build time). Tree-sitter gives zero-config outline, folding
-//! and symbol tags; LSP/DAP configs are consumed by `ide-lsp` / `ide-dap`.
+//! (embedded at build time). The UI uses the definitions for basic editor
+//! modes and syntax highlighting.
 
-use ide_core::{LanguageId, Range, SymbolKind};
+use ide_core::LanguageId;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 /// Pinned Compose Specification JSON Schema URL associated with `yaml-language-server`.
 pub const COMPOSE_SCHEMA_URL: &str =
     "https://raw.githubusercontent.com/compose-spec/compose-go/v2.16.2/schema/compose-spec.json";
 
 mod markers;
-pub mod plugin_point;
+mod lines;
 mod registry;
 pub mod shader_languages;
-mod syntax;
-pub mod ui_toolkit;
-pub mod unity_asmdef;
 pub use markers::{arduino_sketch_root, is_arduino_sketch_dir, marked_root, project_spelling};
-pub use plugin_point::{PluginLanguages, ServerDecl, parse_server_declaration};
 pub use registry::{FileTypes, LanguageRegistry, wildcard_match};
-pub use syntax::{
-    CSS_CLASS, CSS_ID, CSS_VARIABLE, ClassBases, ConfigurationKey, ExternalFold, ExternalSymbol, ExternalSyntax,
-    ExternalToken, FileReference, Literal, LiteralKind, MAX_CACHED_TREES, MAX_PARSE_BYTES, ParsedTree, SpellingKind,
-    SpellingRegion, Syntax, SyntaxCache, SyntaxCacheStats, SyntaxHighlightKind, SyntaxHighlights, TreeError,
-    VueComponentImport, VueRefAccess, VueRefElement, WebReference, WebReferenceKind, merge_flavors, merge_impl_traits,
-    merge_kinds, merge_visibility, set_external_syntax, shift_pos, shift_range,
-};
-pub use syntax::{
-    MethodBody, PhpAlignment, PytestFixture, PytestFixtureSlot, PytestFixtureUse, PytestFixtureUseKind, PytestImport,
-    PytestModule, PythonClassFacts, PythonFacts, PythonMethodFacts, PythonSuppression, bundler_aliases,
-    resolve_fixture, visible_fixtures,
-};
 
 /// Parsed form of `languages/<id>.toml`. Backend-only; the UI gets [`LanguageInfo`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -68,8 +51,6 @@ pub struct LanguageConfig {
     /// give to another language (Django templates are `.html` files in `templates`).
     #[serde(default)]
     pub framework_files: Vec<FrameworkFiles>,
-    #[serde(default)]
-    pub tree_sitter: Option<String>,
     #[serde(default)]
     pub language_servers: Vec<LanguageServerConfig>,
     #[serde(default)]
@@ -291,7 +272,7 @@ pub struct LanguageServerConfig {
     #[serde(default)]
     pub files: Vec<String>,
     /// What the server is used for (`completion`, `code-action`, `diagnostics`,
-    /// … `FEATURES` in `ide-lsp/src/caps.rs`); empty means everything. The other
+    /// … `FEATURES` in the language server); empty means everything. The other
     /// capabilities it announces are ignored, so a refactoring-only server next
     /// to the language's own one adds no completion, hover or formatting.
     #[serde(default)]
@@ -327,9 +308,6 @@ pub struct LanguageServerConfig {
     /// in its place (TypeScript 7's own `tsc --lsp` for vtsls).
     #[serde(skip)]
     pub display_name: Option<String>,
-    /// Set on plugin languages: start exactly this approved program.
-    #[serde(skip)]
-    pub pinned: Option<ProgramPin>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -354,41 +332,6 @@ pub struct DebuggerConfig {
     /// shows `toString()` at once. Off (getters with side effects), a value resolves when opened.
     #[serde(default)]
     pub resolve_lazy_variables: bool,
-    /// Set on plugin languages: start exactly this approved program.
-    #[serde(skip)]
-    pub pinned: Option<ProgramPin>,
-}
-
-/// The program a plugin's `process:` grant approved:
-/// a plugin language's server or debug adapter starts from this exact path,
-/// and only while the file still has the approved content. Set by the plugin
-/// host, never read from a definition.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProgramPin {
-    pub path: PathBuf,
-    /// blake3 of the file when approved.
-    pub hash: String,
-}
-
-impl ProgramPin {
-    /// Approves `path` as it is now.
-    pub fn approve(path: impl Into<PathBuf>) -> std::io::Result<Self> {
-        let path = path.into();
-        let hash = ide_extension::ledger::file_hash(&path)?;
-        Ok(Self { path, hash })
-    }
-
-    /// Checks the file right before it is started; the error tells the user what to do.
-    pub fn verify(&self) -> Result<&Path, String> {
-        match ide_extension::ledger::file_hash(&self.path) {
-            Ok(hash) if hash == self.hash => Ok(&self.path),
-            Ok(_) => Err(format!(
-                "{} changed since it was approved; review the plugin's permissions in Settings › Plugins",
-                self.path.display()
-            )),
-            Err(e) => Err(format!("{}: {e}", self.path.display())),
-        }
-    }
 }
 
 fn default_transport() -> String {
@@ -462,52 +405,3 @@ impl From<&LanguageConfig> for LanguageInfo {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum FoldKind {
-    Region,
-    Comment,
-    Imports,
-    Compact,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct FoldRange {
-    pub start_line: u32,
-    pub end_line: u32,
-    pub kind: FoldKind,
-}
-
-/// A symbol definition extracted for the project index.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct SymbolTag {
-    pub name: String,
-    pub kind: SymbolKind,
-    /// Enclosing symbol, e.g. class name for a method.
-    pub container: Option<String>,
-    pub range: Range,
-    /// Whether the declaration carries its implementation (a function body, a class
-    /// body) rather than only announcing the name (`int f(void);` in C/C++).
-    #[serde(default)]
-    pub definition: bool,
-    /// Bare base names written in a class definition (`class X(A, B)`); empty for
-    /// every other symbol, and for languages whose classes carry none.
-    #[serde(default)]
-    pub bases: Vec<String>,
-    /// Kotlin `object`, `annotation class` and `abstract class`: a class whose icon differs.
-    #[serde(default)]
-    pub flavor: Option<ide_core::TypeFlavor>,
-}
-
-/// One inline TS/JS `<script>` block of a Vue SFC / HTML document.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScriptRegion {
-    /// Document-absolute UTF-8 byte offset of `text`, for tree-sitter parsing.
-    /// Convert to UTF-16 positions before exposing ranges through IPC.
-    pub base: usize,
-    /// The language the block's `lang` attribute picks.
-    pub language: LanguageId,
-    /// The script text.
-    pub text: String,
-}

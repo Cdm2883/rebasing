@@ -17,7 +17,7 @@ import { useWorkflowSettings } from "@/platform/workflowSettings";
 import styles from "./LocalChangesReviewDialog.module.css";
 
 export type AffectedFiles = readonly [repo: string | null, files: readonly string[]];
-type ReviewMode = "checkout" | "merge" | "blockedMerge" | "svnMerge";
+type ReviewMode = "checkout" | "merge" | "blockedMerge";
 type ReviewDecision = { mode: CheckoutOptions["mode"]; files: AffectedFiles[] };
 
 const operationText = {
@@ -40,17 +40,6 @@ const operationText = {
     cancel: "Don't Merge",
     shelve: "Smart Merge shelves your changes and restores them after merging.",
     stash: "Smart Merge stashes your changes and restores them after merging.",
-  },
-  svnMerge: {
-    title: "Subversion Local Changes",
-    wouldOverwrite:
-      "There are uncommitted local changes in this working copy. Review or roll them back before merging, or continue anyway.",
-    cleared: "The listed local changes are gone. You can retry merging.",
-    regular: "Merge",
-    smart: "Merge",
-    cancel: "Don't Merge",
-    shelve: "",
-    stash: "",
   },
 };
 
@@ -179,7 +168,7 @@ function LocalChangesReviewDialog({
   useDiffSource(content, rollingBack ? null : { diff: () => reviewDiff(chosen), show: () => showDiff(chosen) });
 
   const blocked = files.length > 0;
-  const text = operationText[operation === "checkout" ? "checkout" : operation === "svnMerge" ? "svnMerge" : "merge"];
+  const text = operationText[operation === "checkout" ? "checkout" : "merge"];
   const reviewOnly = operation === "blockedMerge";
   const buttons: DialogButton[] = reviewOnly
     ? [{ label: "Close", role: "cancel", disabled: rollingBack }]
@@ -221,7 +210,7 @@ function LocalChangesReviewDialog({
           <p>
             <T>{blocked ? text.wouldOverwrite : text.cleared}</T>
           </p>
-          {blocked && !reviewOnly && operation !== "svnMerge" && (
+          {blocked && !reviewOnly && (
             <p className={styles.hint}>
               <T>{text[policy]}</T>
             </p>

@@ -41,7 +41,7 @@ import { canUpdateBranch, useBranchesPane, type BranchTarget } from "../logPaneA
 import { reloadLog, scopedLogRepositories, setLogBranches, setLogFilters, useGitLog } from "../logStore";
 import { branchesByRepo } from "../multiRoot";
 import { branchRepositoryRoots, commonBranches, repoColorOf } from "../repoBranches";
-import { currentRepo, loadBranches, repoName, sameBranches, tagLines, useVcs, useVcsKind } from "../store";
+import { currentRepo, loadBranches, repoName, sameBranches, tagLines, useVcs } from "../store";
 import { useBranchWorktrees } from "../worktrees";
 import { RepoSwatch } from "../RepoColor";
 import { useLogRepositories, useReadOnlyLog } from "./logHooks";
@@ -262,7 +262,7 @@ export function BranchesPanel() {
   }, [queriedOther, logGeneration]);
   const merged = repositories.length > 1 && !grouped;
   // A Subversion root lists its lines of development (trunk, branches, tags), not Git's groups.
-  const lines = useVcsKind(listedRepo ?? scopedRepo ?? currentRepository) === "subversion" && repositories.length < 2;
+  const lines = false;
   const singleBranches = repositories.length <= 1 ? branches : EMPTY_BRANCHES;
   const treeInput = useMemo(() => {
     const repo = repositories[0] ?? currentRepository ?? root ?? "";

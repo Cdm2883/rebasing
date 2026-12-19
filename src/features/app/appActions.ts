@@ -194,17 +194,15 @@ export function appActions(): Action[] {
       run: (c) => switchInputMethod("TOGGLE", c.arg),
     },
   ];
-  if (!import.meta.env.VITE_OPENIDEA_PHONE) {
-    actions.push({
-      id: "edit.startDictation",
-      title: t("app.action.startDictation"),
-      category: t("app.category.edit"),
-      icon: "microphone",
-      keywords: ["voice", "speech", "speak", "talk", "microphone", "voice typing", "speech to text"],
-      // macOS Dictation and Windows voice typing type into the focused text field.
-      enabled: () => canDictate(),
-      run: startDictation,
-    });
-  }
+  actions.push({
+    id: "edit.startDictation",
+    title: t("app.action.startDictation"),
+    category: t("app.category.edit"),
+    icon: "microphone",
+    keywords: ["voice", "speech", "speak", "talk", "microphone", "voice typing", "speech to text"],
+    // macOS Dictation and Windows voice typing type into the focused text field.
+    enabled: () => canDictate(),
+    run: startDictation,
+  });
   return actions;
 }

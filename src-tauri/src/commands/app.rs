@@ -200,7 +200,7 @@ pub fn project_rename(window: Window, state: State<'_, AppState>, name: String) 
     Ok(info)
 }
 
-// Not on the main thread: closing stops the project's language servers, runs and file watcher.
+// Not on the main thread: closing stops the project's watchers and workers.
 pub(crate) fn close_project(window: Window) {
     let state = window.state::<AppState>();
     crate::windows::close_auxiliary_windows(window.app_handle(), window.label());
@@ -217,7 +217,6 @@ pub(crate) fn close_project(window: Window) {
 #[specta::specta]
 pub fn languages(state: State<'_, AppState>) -> Vec<LanguageInfo> {
     state.note_ipc();
-    // Includes plugin languages (built-in definitions win on id clashes).
     state.languages.all().iter().map(LanguageInfo::from).collect()
 }
 
@@ -262,13 +261,6 @@ fn settings_set_now(
 ) -> IdeResult<Settings> {
     let applied = ide_host::ops::project::set_settings(&state.host, window, scope, key, value)?;
     ide_host::ops::project::apply_setting(&state.host, window, key);
-    if key == "toolDownloads" || key.starts_with("toolDownloads.") {
-        state.plugins.set_downloads(state.host.global_settings.effective().tool_downloads);
-    }
-    if key == "debugger" || key == "debugger.builtInServerPort" {
-        let port = state.host.global_settings.effective().debugger.built_in_server_port;
-        state.built_in_server.apply(state.app.clone(), state.host.clone(), port);
-    }
     if !applied.project_scope
         && (key == "general" || key == "general.openProjectIn")
         && state.host.global_settings.effective().general.open_project_in == "tab"
@@ -317,7 +309,6 @@ pub async fn settings_export(
     path: PathBuf,
     storage: std::collections::BTreeMap<String, String>,
 ) -> IdeResult<()> {
-    ide_host::ops::agent::move_user_mcp_values(&state.host);
     state.global_settings.export_bundle(&path, storage)
 }
 
@@ -343,20 +334,15 @@ pub async fn settings_import(window: Window, state: State<'_, AppState>, path: P
 /// After the global settings file was replaced: every window and service re-reads it. Returns
 /// the calling window's effective settings.
 fn global_settings_replaced(window: &Window, state: &AppState) -> Settings {
-    ide_host::ops::agent::move_user_mcp_values(&state.host);
     for project in state.projects() {
         let effective = project.settings.reload();
         project
             .documents
             .set_file_defaults(ide_workspace::FileDefaults::from_settings(&effective, Some(&project.root)));
-        let lsp = project.lsp.clone();
-        tauri::async_runtime::spawn(async move { lsp.reconfigure().await });
     }
     crate::commands::ssh::apply_ssh_settings(state);
-    state.host.mcp.apply(&state.host);
     state.host.apply_proxy();
     state.host.apply_git_executable();
-    state.host.notify_agent_idle_release_changed();
     state.updates.wake.notify_one();
     state.sink.emit(ide_core::IdeEvent::SettingsChanged { key: String::new() });
     ide_host::ops::project::settings_get(&state.host, window.label())
@@ -429,11 +415,20 @@ pub async fn settings_read_jetbrains(path: PathBuf) -> IdeResult<ide_workspace::
 }
 
 /// The settings folders of the JetBrains IDEs installed for this user, to import from.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledIdeSettings {
+    /// The IDE and its version: `IntelliJ IDEA 2025.2`.
+    pub ide: String,
+    /// What Import Settings reads.
+    pub path: ide_core::IpcPath,
+}
+
 #[desktop_command(trust = always)]
 #[tauri::command]
 #[specta::specta]
-pub async fn settings_list_jetbrains_ides() -> IdeResult<Vec<ide_host::plugins::intellij::InstalledIdeSettings>> {
-    tauri::async_runtime::spawn_blocking(|| Ok(ide_host::plugins::intellij::installed_ide_settings()))
+pub async fn settings_list_jetbrains_ides() -> IdeResult<Vec<InstalledIdeSettings>> {
+    tauri::async_runtime::spawn_blocking(|| Ok(installed_ide_settings()))
         .await
         .map_err(|e| IdeError::internal(e.to_string()))?
 }
@@ -519,11 +514,7 @@ pub fn log_frontend(level: LogLevel, message: String) {
 
 pub(crate) async fn project_trust_set(window: Window, path: PathBuf, trusted: bool, folder: bool) -> IdeResult<()> {
     let state = window.state::<AppState>();
-    state.host.set_project_trust(&path, trusted, folder).await?;
-    if !trusted {
-        state.plugins.restrict_project(&dunce::canonicalize(&path).unwrap_or(path));
-    }
-    Ok(())
+    state.host.set_project_trust(&path, trusted, folder).await
 }
 
 #[desktop_command(trust = always)]
@@ -537,11 +528,7 @@ pub async fn project_trust_add_location(state: State<'_, AppState>, path: PathBu
 pub(crate) async fn project_trust_remove_location(window: Window, path: PathBuf) -> IdeResult<()> {
     let state = window.state::<AppState>();
     state.trust.remove_location(&path)?;
-    state.host.refresh_project_trust().await?;
-    for project in state.host.projects().into_iter().filter(|p| !p.is_trusted()) {
-        state.plugins.restrict_project(&project.root);
-    }
-    Ok(())
+    state.host.refresh_project_trust().await
 }
 
 /// The active Xcode's app icon as a PNG `data:` URL (macOS), for the New Project wizard's Xcode
@@ -551,6 +538,43 @@ pub(crate) async fn project_trust_remove_location(window: Window, path: PathBuf)
 #[specta::specta]
 pub async fn xcode_app_icon() -> Option<String> {
     tauri::async_runtime::spawn_blocking(crate::xcode_icon::data_url).await.ok().flatten()
+}
+
+/// Settings folders of the JetBrains IDEs of this user, most recently used first.
+fn installed_ide_settings() -> Vec<InstalledIdeSettings> {
+    let Some(home) = dirs::home_dir() else { return Vec::new() };
+    let mut roots: Vec<std::path::PathBuf> = Vec::new();
+    if cfg!(target_os = "macos") {
+        roots.push(home.join("Library/Application Support/JetBrains"));
+    } else if cfg!(windows) {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            roots.push(std::path::PathBuf::from(appdata).join("JetBrains"));
+        }
+    } else {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"));
+        roots.push(base.join("JetBrains"));
+    }
+    let mut dirs = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let options = path.join("options");
+            if !options.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let modified = std::fs::read_dir(&options)
+                .ok()
+                .and_then(|entries| entries.flatten().filter_map(|e| e.metadata().ok()?.modified().ok()).max())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            dirs.push((modified, InstalledIdeSettings { ide: name, path: path.into() }));
+        }
+    }
+    dirs.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.ide.cmp(&y.ide)));
+    dirs.into_iter().map(|(_, info)| info).collect()
 }
 
 ide_command::desktop_domain!(

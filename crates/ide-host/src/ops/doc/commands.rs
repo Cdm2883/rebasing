@@ -2,25 +2,24 @@ use crate::Host;
 use crate::ops::blocking;
 use crate::project::Project;
 use ide_command::command;
-use ide_core::{DocId, IdeEvent, IdeResult, OutlineItem, Range, TextEdit};
-use ide_language::{FoldRange, SyntaxHighlights};
+use ide_core::{DocId, IdeEvent, IdeResult};
 use ide_text::LineEnding;
 use ide_workspace::settings::SettingsScope;
 use ide_workspace::{DocumentEncoding, DocumentInfo, DocumentLanguage, FileDefaults, HistoryEntry};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-/// Opens a read-only virtual document (see `lsp_virtual_document`) as an
-/// editor buffer, so syntax features and language-server requests work in it.
+/// Opens a read-only virtual document (currently only Git revisions) as an
+/// editor buffer.
 #[command(trust = always)]
 pub async fn doc_open_virtual(host: &Host, window: &str, uri: String) -> IdeResult<DocumentInfo> {
     let project = host.project(window)?;
+    if !uri.starts_with("git-revision:") {
+        return Err(ide_core::IdeError::unavailable("only Git revision documents are supported"));
+    }
     let revisions = project.revision_documents.clone();
-    // A repository change published while a revision is read finds no document to refresh yet.
-    let changes = uri.starts_with("git-revision:").then(|| revisions.changes());
-    let content = crate::ops::lsp::virtual_document_content(host, window, &uri).await?;
+    let changes = revisions.changes();
+    let vd = crate::ops::vcs::revision_virtual_document(host, window, &uri, None).await?;
     let opened = blocking(move || {
-        let vd = content.document;
         project.documents.open_virtual_from(
             &vd.uri,
             vd.language_id,
@@ -28,13 +27,11 @@ pub async fn doc_open_virtual(host: &Host, window: &str, uri: String) -> IdeResu
             &vd.encoding,
             vd.has_bom,
             vd.can_reload_encoding,
-            content.provider,
+            None,
         )
     })
     .await?;
-    if let Some(changes) = changes {
-        revisions.refresh_if_changed_since(changes);
-    }
+    revisions.refresh_if_changed_since(changes);
     Ok(opened)
 }
 
@@ -68,15 +65,13 @@ pub async fn doc_set_encoding(
         && !project.documents.is_untitled(doc)?
         && let Some(uri) = project.documents.virtual_uri(doc)?
     {
-        let (vd, provider) = if uri.starts_with("git-revision:") {
-            (crate::ops::vcs::revision_virtual_document(host, window, &uri, Some(&encoding)).await?, None)
-        } else {
-            let content = project.lsp.reload_virtual_with_provider(&uri, &encoding, Some(doc)).await?;
-            (content.document, content.provider)
-        };
+        if !uri.starts_with("git-revision:") {
+            return Err(ide_core::IdeError::unavailable("only Git revision documents can be reloaded"));
+        }
+        let vd = crate::ops::vcs::revision_virtual_document(host, window, &uri, Some(&encoding)).await?;
         return host
             .blocking(move || {
-                project.documents.reload_virtual_with_encoding(doc, &vd.text, &vd.encoding, vd.has_bom, provider)
+                project.documents.reload_virtual_with_encoding(doc, &vd.text, &vd.encoding, vd.has_bom, None)
             })
             .await;
     }
@@ -139,170 +134,6 @@ pub async fn doc_set_line_ending(host: &Host, window: &str, doc: DocId, line_end
     blocking(move || project.documents.set_line_ending(doc, line_ending)).await
 }
 
-/// Structure view: LSP document symbols when available (with tree-sitter
-/// visibility and type-alias kinds), tree-sitter otherwise.
-/// Normal files reuse the per-document tree cache. Large Markdown files use
-/// the syntax parser's size limit for heading outlines.
-#[command(trust = always)]
-pub async fn doc_outline(host: &Host, window: &str, doc: DocId) -> IdeResult<Vec<OutlineItem>> {
-    let project = host.project(window)?;
-    let lsp = project.lsp.document_symbols(doc).await.ok().flatten();
-    let lsp = if lsp.as_ref().is_none_or(|v| v.is_empty()) {
-        if let Some((plugins, d)) =
-            crate::ops::lsp::plugin_providers(host, window, doc, crate::plugins::ProviderKind::DocumentSymbols)
-        {
-            let items =
-                crate::ops::lsp::plugin_call(move || plugins.language_document_symbols(&d)).await.unwrap_or_default();
-            if items.is_empty() { lsp } else { Some(crate::plugins::language_features::outline(items)) }
-        } else {
-            lsp
-        }
-    } else {
-        lsp
-    };
-    let lsp = lsp.filter(|v| !v.is_empty());
-    blocking(move || {
-        let snap = match project.documents.text_snapshot(doc) {
-            Ok(snap) => snap,
-            Err(e) => return lsp.ok_or(e),
-        };
-        let syntax = || project.syntax.outline(doc, &snap.language, snap.version, &snap.text);
-        Ok(match lsp {
-            // Server symbols carry no visibility, nor a kind for type aliases; borrow them from
-            // the syntax tree.
-            Some(mut items) => {
-                if !snap.large {
-                    let syntax = syntax();
-                    ide_language::merge_visibility(&mut items, &syntax);
-                    ide_language::merge_kinds(&mut items, &syntax);
-                    ide_language::merge_flavors(&mut items, &syntax);
-                    ide_language::merge_impl_traits(&mut items, &syntax);
-                }
-                items
-            }
-            None if snap.large && !matches!(snap.language.as_str(), "markdown" | "mdx") => Vec::new(),
-            None => Arc::unwrap_or_clone(syntax()),
-        })
-    })
-    .await
-}
-
-/// Structure view of a Flutter file: its declarations with the widgets they build. `None`
-/// when the Dart server published no widgets for it; `doc_outline` then applies.
-#[command(trust = always)]
-pub async fn doc_flutter_outline(host: &Host, window: &str, doc: DocId) -> IdeResult<Option<Vec<OutlineItem>>> {
-    Ok(host.project(window)?.lsp.flutter_outline(doc))
-}
-
-#[command(trust = always)]
-pub async fn doc_folding(host: &Host, window: &str, doc: DocId) -> IdeResult<Vec<FoldRange>> {
-    let project = host.project(window)?;
-    blocking(move || {
-        let snap = project.documents.text_snapshot(doc)?;
-        if snap.large {
-            return Ok(Vec::new());
-        }
-        let mut folds = Arc::unwrap_or_clone(project.syntax.folding(doc, &snap.language, snap.version, &snap.text));
-        if let Some(plugins) = crate::plugins::editor_providers_for(crate::plugins::ProviderKind::Folding) {
-            let d = ide_plugin::ProviderDocument {
-                path: project.documents.identity(doc)?.0,
-                language: snap.language.0,
-                version: u64::from(snap.version),
-                text: snap.text,
-            };
-            folds.extend(plugins.language_folding(&d).into_iter().map(|f| FoldRange {
-                start_line: f.start_line,
-                end_line: f.end_line,
-                kind: match f.kind.as_str() {
-                    "comment" => ide_language::FoldKind::Comment,
-                    "imports" => ide_language::FoldKind::Imports,
-                    _ => ide_language::FoldKind::Region,
-                },
-            }));
-            folds.sort_by_key(|f| (f.start_line, f.end_line));
-            folds.dedup_by_key(|f| (f.start_line, f.end_line));
-        }
-        Ok(folds)
-    })
-    .await
-}
-
-/// Tree-sitter/built-in highlighting for languages the UI has no CodeMirror
-/// mode for (or supplements); empty without a query/parser or on large documents.
-#[command(trust = always)]
-pub async fn doc_highlights(host: &Host, window: &str, doc: DocId) -> IdeResult<SyntaxHighlights> {
-    let project = host.project(window)?;
-    blocking(move || {
-        let snap = project.documents.text_snapshot(doc)?;
-        if snap.large {
-            return Ok(SyntaxHighlights::default());
-        }
-        Ok(project.syntax.highlights(doc, &snap.language, snap.version, &snap.text))
-    })
-    .await
-}
-
-/// Python class facts for the inheritance inspections: tree-sitter, no language server.
-#[command(trust = always)]
-pub async fn doc_python_facts(host: &Host, window: &str, doc: DocId) -> IdeResult<ide_language::PythonFacts> {
-    // Base names as written, a method's parameters, decorator semantics and its body shape.
-    let project = host.project(window)?;
-    let syntax = host.syntax();
-    let snap = project.documents.text_snapshot(doc)?;
-    blocking(move || Ok(syntax.python_facts(&snap.language, &snap.text))).await
-}
-
-/// Rearrange Code: the edits that put the document's class members in arrangement order (Python,
-/// TypeScript and JavaScript); none when they already are or the language has no arrangement.
-#[command(trust = always)]
-pub async fn doc_rearrange(host: &Host, window: &str, doc: DocId) -> IdeResult<Vec<TextEdit>> {
-    let project = host.project(window)?;
-    let syntax = host.syntax();
-    let snap = project.documents.text_snapshot(doc)?;
-    blocking(move || {
-        let Some(rearranged) = syntax.rearranged(&snap.language, &snap.text) else { return Ok(Vec::new()) };
-        let text = ide_text::Document::new(&snap.text);
-        Ok(text
-            .diff(&rearranged)
-            .changes
-            .into_iter()
-            .map(|c| TextEdit {
-                range: Range::new(text.offset_to_pos(c.from), text.offset_to_pos(c.to)),
-                new_text: c.insert,
-            })
-            .collect())
-    })
-    .await
-}
-
-/// Extend Selection (⌥↑): syntax ranges around `offset`, innermost first.
-/// Large documents fall back to word / line / document ranges.
-#[command(trust = always)]
-pub async fn doc_selection_ranges(host: &Host, window: &str, doc: DocId, offset: u32) -> IdeResult<Vec<Range>> {
-    let project = host.project(window)?;
-    blocking(move || {
-        let snap = project.documents.text_snapshot(doc)?;
-        if !snap.large
-            && let Some(plugins) = crate::plugins::editor_providers_for(crate::plugins::ProviderKind::SelectionRanges)
-        {
-            let at = ide_text::Document::new(&snap.text).offset_to_pos(offset);
-            let d = ide_plugin::ProviderDocument {
-                path: project.documents.identity(doc)?.0,
-                language: snap.language.0.clone(),
-                version: u64::from(snap.version),
-                text: snap.text.clone(),
-            };
-            let ranges = plugins.language_selection_ranges(&d, at);
-            if !ranges.is_empty() {
-                return Ok(ranges);
-            }
-        }
-        let language = if snap.large { ide_core::LanguageId::plain_text() } else { snap.language };
-        Ok(project.syntax.selection_ranges(doc, &language, snap.version, &snap.text, offset))
-    })
-    .await
-}
-
 #[command(trust = always)]
 pub async fn history_list(host: &Host, window: &str, path: PathBuf) -> IdeResult<Vec<HistoryEntry>> {
     let project = host.project(window)?;
@@ -317,16 +148,9 @@ pub async fn history_content(host: &Host, window: &str, id: String) -> IdeResult
 
 ide_command::domain!(
     doc_commands:
-    doc_flutter_outline,
-    doc_folding,
-    doc_highlights,
     doc_language,
     doc_open_virtual,
-    doc_outline,
-    doc_python_facts,
-    doc_rearrange,
     doc_remember_encoding,
-    doc_selection_ranges,
     doc_set_bom,
     doc_set_encoding,
     doc_set_line_ending,

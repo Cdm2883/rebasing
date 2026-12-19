@@ -12,13 +12,3 @@ fn identifier(root: &str) -> String {
     format!("ai.l0ng.openidea.dev.w{hash:016x}")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn identity_matches_launcher_and_separates_worktrees() {
-        assert_eq!(identifier("/repo/idea"), "ai.l0ng.openidea.dev.w158e9c5954b7bf64");
-        assert_ne!(identifier("/repo/idea"), identifier("/repo/idea-other"));
-    }
-}

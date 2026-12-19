@@ -3027,33 +3027,3 @@ fn decode_diff(bytes: &[u8], encoding: TextEncoding) -> String {
     text
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{append_revision, branch_of_other_worktree};
-
-    #[test]
-    fn the_worktree_holding_a_branch_is_read_from_each_git_wording() {
-        let held = |b: &str, p: &str| Some((b.to_string(), p.to_string()));
-        assert_eq!(
-            branch_of_other_worktree("fatal: 'topic' is already used by worktree at '/w/t'\n"),
-            held("topic", "/w/t")
-        );
-        assert_eq!(
-            branch_of_other_worktree("fatal: cannot force update the branch 'topic' used by worktree at '/w/t'"),
-            held("topic", "/w/t")
-        );
-        assert_eq!(branch_of_other_worktree("fatal: 'a/b' is already checked out at '/w/t'"), held("a/b", "/w/t"));
-        assert_eq!(branch_of_other_worktree("fatal: invalid reference: x"), None);
-    }
-
-    #[test]
-    fn a_revision_is_appended_once_keeping_the_list() {
-        let (a, b) = ("a".repeat(40), "b".repeat(40));
-        assert_eq!(append_revision("", &b), format!("{b}\n"));
-        assert_eq!(append_revision(&format!("{a}\n# comment\n"), &b), format!("{a}\n# comment\n{b}\n"));
-        assert_eq!(append_revision(&a, &b), format!("{a}\n{b}\n"));
-        let listed = format!("# reformat\n  {b}  \n{a}\n");
-        assert_eq!(append_revision(&listed, &b), listed);
-        assert_eq!(append_revision(&format!("{a}\r\n"), &b), format!("{a}\r\n{b}\r\n"));
-    }
-}

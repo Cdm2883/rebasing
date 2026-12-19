@@ -4,7 +4,7 @@
  * opens its Local History.
  */
 import type { HistoryEntry } from "@/bindings";
-import { openPopup, type ListPopupItem } from "@/editor/lsp/popupStore";
+import { openPopup, type ListPopupItem } from "@/editor/popups/popupStore";
 import { dateFormatOptions, formatDateTime } from "@/platform/dateFormat";
 import { call, commands } from "@/platform/ipc";
 import { relativePath, useProject } from "@/platform/project";

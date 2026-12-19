@@ -28,7 +28,6 @@ import {
   repoName,
   repoOf,
   useVcs,
-  vcsKindOf,
 } from "./store";
 import { chooseLogCommit } from "./CommitChooser";
 import { presentLogGraph } from "./logPresentation";
@@ -1634,7 +1633,7 @@ export async function revealCommit(id: string, repo = currentRepo(), tab = "log"
       state.selected === selected
     );
   };
-  const allowPrefix = vcsKindOf(repo) !== "subversion";
+  const allowPrefix = true;
   const find = () =>
     useGitLog
       .getState()

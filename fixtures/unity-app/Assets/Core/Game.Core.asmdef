@@ -1,8 +1,0 @@
-{
-    "name": "Game.Core",
-    "rootNamespace": "Game.Core",
-    "references": [],
-    "includePlatforms": [],
-    "excludePlatforms": [],
-    "allowUnsafeCode": false
-}

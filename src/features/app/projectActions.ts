@@ -8,12 +8,8 @@ import { isPowerSaveMode } from "@/platform/editorSettings";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { notifications, registerEditorBanner } from "@/workbench/contributions";
-import { pickItems, promptInput } from "@/workbench/inputDialogs";
-import { loadRecent } from "@/features/welcome/recent";
-import { importJetBrainsSettings, recentImportSummary } from "./jetbrainsSettings";
-import { showNewProject } from "./NewProject";
+import { promptInput } from "@/workbench/inputDialogs";
 import { tx } from "@/platform/i18n";
-import { showNewModule } from "./NewModule";
 
 /** localStorage prefixes of IDE-level state exported with the settings (templates, macros, layouts). */
 export const EXPORTED_STORAGE = [
@@ -85,12 +81,11 @@ async function importSettings() {
   const picked = await open({
     title: "Import Settings",
     multiple: false,
-    filters: [{ name: "OpenIDEA or JetBrains settings", extensions: ["json", "zip"] }],
+    filters: [{ name: "OpenIDEA settings", extensions: ["json"] }],
   });
   const path = Array.isArray(picked) ? picked[0] : picked;
   if (!path) return;
   try {
-    if (/\.zip$/i.test(path)) return await importJetBrainsSettings(path);
     const result = await call(commands.settingsImport(path));
     for (const [key, value] of Object.entries(result.storage))
       if (isExported(key))
@@ -114,63 +109,6 @@ async function importSettings() {
       title: "Cannot import settings",
       body: errorText(e),
       key: "app.settingsImport",
-    });
-  }
-}
-
-/** The settings folder of the JetBrains IDE the user picks; undefined when none is installed or the pick is cancelled. */
-async function pickJetBrainsIde(title: string): Promise<string | undefined> {
-  const ides = await call(commands.settingsListJetbrainsIdes());
-  if (!ides.length) {
-    notifications().notify({
-      level: "warning",
-      title: "No JetBrains IDE settings were found on this computer",
-      key: "app.settingsImport",
-    });
-    return;
-  }
-  const picked = await pickItems({
-    title,
-    items: ides.map((ide) => ({ key: ide.path, label: ide.ide })),
-    multiple: false,
-  });
-  return picked?.[0];
-}
-
-/** Import Settings from a JetBrains IDE installed on this computer, without exporting a `settings.zip` first. */
-export async function importFromJetBrainsIde() {
-  try {
-    const path = await pickJetBrainsIde(tx("Import Settings from JetBrains IDE"));
-    if (path) await importJetBrainsSettings(path);
-  } catch (e) {
-    notifications().notify({
-      level: "error",
-      title: "Cannot import settings",
-      body: errorText(e),
-      key: "app.settingsImport",
-    });
-  }
-}
-
-/** Adds the recent projects and project groups of a JetBrains IDE to the Welcome screen's. */
-export async function importJetBrainsRecentProjects() {
-  try {
-    const path = await pickJetBrainsIde(tx("Import Recent Projects from JetBrains IDE"));
-    if (!path) return;
-    const result = await call(commands.recentImportJetbrains(path, false));
-    void loadRecent();
-    notifications().notify({
-      level: result.imported || result.groups ? "info" : "warning",
-      title: result.imported || result.groups ? "Recent projects imported" : "No new recent projects to import",
-      body: recentImportSummary(result),
-      key: "app.recentImport",
-    });
-  } catch (e) {
-    notifications().notify({
-      level: "error",
-      title: "Cannot import recent projects",
-      body: errorText(e),
-      key: "app.recentImport",
     });
   }
 }
@@ -216,23 +154,6 @@ const desktop = (run: () => Promise<void>) => () => {
 export function projectActions(): Action[] {
   return [
     {
-      id: "project.newModule",
-      title: "New Module…",
-      category: "Project",
-      icon: "module",
-      when: "projectOpen",
-      keywords: ["create module", "submodule"],
-      run: ({ arg }) => showNewModule(arg),
-    },
-    {
-      id: "file.newProject",
-      title: "New Project…",
-      category: "File",
-      icon: "folder-open",
-      keywords: ["create project", "empty project", "git init"],
-      run: desktop(async () => showNewProject()),
-    },
-    {
       id: "file.renameProject",
       title: "Rename Project…",
       category: "File",
@@ -253,20 +174,6 @@ export function projectActions(): Action[] {
       category: "File",
       keywords: ["restore settings", "keymap", "templates", "manage ide settings"],
       run: desktop(importSettings),
-    },
-    {
-      id: "file.importJetBrainsSettings",
-      title: "Import Settings from JetBrains IDE…",
-      category: "File",
-      keywords: ["intellij", "pycharm", "webstorm", "android studio", "migrate", "manage ide settings"],
-      run: desktop(importFromJetBrainsIde),
-    },
-    {
-      id: "file.importJetBrainsRecentProjects",
-      title: "Import Recent Projects from JetBrains IDE…",
-      category: "File",
-      keywords: ["intellij", "pycharm", "webstorm", "android studio", "migrate", "project groups"],
-      run: desktop(importJetBrainsRecentProjects),
     },
     {
       id: "file.togglePowerSave",

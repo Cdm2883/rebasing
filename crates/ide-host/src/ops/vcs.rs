@@ -202,7 +202,6 @@ mod rebase_editor;
 mod revision_documents;
 mod worktree_setup;
 pub use commands::*;
-pub mod p4;
 pub(crate) use rebase_editor::RebaseEditors;
 pub(crate) use revision_documents::RevisionDocuments;
 
@@ -247,48 +246,3 @@ fn check_worktree_away_from_project(
 
 ide_command::domain!(vcs: vcs_status, vcs_status_paths, vcs_ignored_files);
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::process::Command;
-    use std::sync::Arc;
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn vcs_status_key_tracks_git_index_and_concurrent_status_succeeds() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("repo");
-        std::fs::create_dir_all(&root).unwrap();
-        assert!(Command::new("git").args(["init", "-q"]).current_dir(&root).status().unwrap().success());
-        std::fs::write(root.join("a.txt"), "hello\n").unwrap();
-
-        let host = Arc::new(crate::Host::new(crate::HostConfig::for_test(&tmp.path().join("host"))));
-        let project = host.open_project("main", &root).unwrap();
-        host.set_project_trust(&root, true, false).await.unwrap();
-
-        let key_before = vcs_status_key(&project, project.vcs_status_flight.epoch());
-        let (r1, r2) = tokio::join!(vcs_status(&host, "main"), vcs_status(&host, "main"));
-        let s1 = r1.unwrap();
-        let s2 = r2.unwrap();
-        assert_eq!(s1.len(), 1);
-        assert_eq!(s1[0].rel_path, "a.txt");
-        assert_eq!(s2.len(), 1);
-        assert_eq!(s2[0].rel_path, "a.txt");
-
-        // Staging modifies `.git/index`, changing `vcs_status_key` immediately without waiting for FSEvents.
-        assert!(Command::new("git").args(["add", "a.txt"]).current_dir(&root).status().unwrap().success());
-        let key_after = vcs_status_key(&project, project.vcs_status_flight.epoch());
-        assert_ne!(key_before, key_after);
-
-        let staged = vcs_status(&host, "main").await.unwrap();
-        assert_eq!(staged.len(), 1);
-        assert_eq!(staged[0].staged, Some(ide_vcs::ChangeKind::Added));
-
-        // Saving run configs bumps `run_configs_flight` epoch immediately.
-        let run_epoch = project.run_configs_flight.epoch();
-        crate::ops::run::save_configs(&host, "main", &[], &[]).unwrap();
-        assert_ne!(project.run_configs_flight.epoch(), run_epoch);
-
-        host.close_project("main");
-        host.wait_detached_closes();
-    }
-}

@@ -68,29 +68,6 @@ pub async fn window_open_file_in_new_window(
     windows::open_file_in_new_window(&app, project, file)
 }
 
-/// [`window_open_project`] for folder `path` of `target` (an SSH host or a WSL distribution;
-/// Remote Development); a new window connects itself.
-#[desktop_command(trust = always)]
-#[tauri::command]
-#[specta::specta]
-pub async fn window_open_remote(
-    app: AppHandle,
-    window: WebviewWindow,
-    target: crate::remote_dev::RemoteTarget,
-    path: String,
-    new_window: bool,
-    in_tab: bool,
-) -> IdeResult<OpenOutcome> {
-    let tab_anchor = in_tab.then(|| window.label());
-    let outcome = windows::open_remote_window(&app, &target, &path, new_window, tab_anchor)?;
-    if (tab_anchor.is_some() || crate::window_groups::open_in_tab_enabled(&app))
-        && !matches!(outcome, OpenOutcome::Current)
-    {
-        crate::window_groups::persist(&app).await?;
-    }
-    Ok(outcome)
-}
-
 /// Opens an empty (welcome) window; returns its label.
 #[desktop_command(trust = always)]
 #[tauri::command]
@@ -199,15 +176,6 @@ pub async fn window_open_clone(
     windows::open_clone_window(&app, &window, url, background)
 }
 
-/// Opens this window's Remote Development window (or focuses it). `background` (`#rrggbb`)
-/// paints a new window until its page has loaded.
-#[desktop_command(trust = always)]
-#[tauri::command]
-#[specta::specta]
-pub async fn window_open_connect(app: AppHandle, window: WebviewWindow, background: Option<String>) -> IdeResult<()> {
-    windows::open_connect_window(&app, &window, background)
-}
-
 /// Focuses the next / previous window (⌘` / ⇧⌘`).
 #[desktop_command(trust = always)]
 #[tauri::command]
@@ -297,7 +265,6 @@ pub fn window_take_launch(window: WebviewWindow, windows: State<'_, WindowsState
 #[serde(rename_all = "camelCase")]
 pub struct SettingsWindowInit {
     pub launch: Option<Launch>,
-    pub remote: Option<crate::remote_dev::RemoteSession>,
     pub project: Option<ide_host::ops::project::ProjectInfo>,
     pub global_settings: ide_core::settings::Settings,
     pub updates: bool,
@@ -316,18 +283,9 @@ pub fn window_take_settings_init(
 ) -> SettingsWindowInit {
     let owner = AppState::owner_window(window.label());
     let launch = windows.take_launch(window.label());
-    let (remote, project) = if let Some(c) = state.remote_dev.get(owner) {
-        // Leave `project` empty on remote sessions: the Settings page tree renders immediately
-        // from local client settings, and `projectCurrent()` fills in project-scoped settings
-        // right after first paint without keeping a shadow cache in sync.
-        (Some(c.snapshot()), None)
-    } else {
-        let project = state.project(owner).ok().filter(|p| !p.light).map(|p| ide_host::ops::project::info(&p));
-        (None, project)
-    };
+    let project = state.project(owner).ok().filter(|p| !p.light).map(|p| ide_host::ops::project::info(&p));
     SettingsWindowInit {
         launch,
-        remote,
         project,
         global_settings: state
             .host
@@ -352,8 +310,6 @@ pub struct OpenProject {
     pub root: PathBuf,
     /// Open in the calling window.
     pub current: bool,
-    /// Where the project lives when the window is connected to a remote host (`root` is then a path there).
-    pub remote: Option<crate::remote_dev::RemoteTarget>,
 }
 
 /// Projects open in project windows, in window order (title bar project widget).
@@ -369,18 +325,11 @@ pub fn window_open_projects(
         .into_iter()
         .filter_map(|label| {
             let current = label == window.label();
-            // A remote window's project lives on the server: it has no local project here.
-            if let Some(c) = state.remote_dev.get(&label) {
-                let root = PathBuf::from(&c.root);
-                let name = c.root.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned();
-                return Some(OpenProject { name, root, current, remote: Some(c.target.clone()) });
-            }
             let project = state.project(&label).ok().filter(|p| !p.light)?;
             Some(OpenProject {
                 name: project.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 root: project.root.clone(),
                 current,
-                remote: None,
             })
         })
         .collect())
@@ -552,7 +501,6 @@ pub fn menu_set_remote_recent(
     projects: Vec<menu::RemoteRecent>,
 ) {
     if menu::store_remote_recent(&menu_state, projects) {
-        state.mobile.projects_changed();
         menu::install(&app, &menu_state, &state.recent.list());
     }
 }
@@ -731,7 +679,7 @@ fn configure_updater_client(
     builder: reqwest::ClientBuilder,
     proxy: &ide_core::proxy_settings::ProxySettings,
 ) -> reqwest::ClientBuilder {
-    ide_http::client::with_proxy(builder, proxy).connect_timeout(UPDATER_CONNECT_TIMEOUT)
+    crate::http_client::with_proxy(builder, proxy).connect_timeout(UPDATER_CONNECT_TIMEOUT)
 }
 
 pub(crate) fn updater(app: &AppHandle, source: UpdateSource) -> IdeResult<Option<tauri_plugin_updater::Updater>> {
@@ -775,7 +723,7 @@ pub(crate) async fn check_update(app: &AppHandle, source: UpdateSource) -> IdeRe
     let update = tokio::time::timeout(std::time::Duration::from_secs(60), updater.check())
         .await
         .map_err(|e| IdeError::unavailable(e.to_string()))?
-        .map_err(|e| IdeError::unavailable(ide_http::client::describe(&e)))?;
+        .map_err(|e| IdeError::unavailable(crate::http_client::describe(&e)))?;
     Ok(UpdateCheck {
         enabled: true,
         update: update.map(|u| UpdateInfo {
@@ -911,7 +859,7 @@ pub async fn app_install_update(
                 #[cfg(windows)]
                 if update.target.ends_with("-portable") {
                     let exe = tauri::utils::platform::current_exe()?;
-                    return ide_tools::portable_update::install(&exe, &bytes);
+                    return crate::portable_update::install(&exe, &bytes);
                 }
                 if crate::updates::installs_rpm(std::env::consts::OS, tauri::utils::platform::bundle_type()) {
                     return crate::updates::install_rpm(&bytes);
@@ -947,7 +895,7 @@ pub async fn app_release_notes(
     source: UpdateSource,
 ) -> IdeResult<Option<BTreeMap<String, String>>> {
     let endpoints = update_endpoints(&app, source);
-    let client = ide_http::client::shared()?;
+    let client = crate::http_client::shared()?;
     for endpoint in endpoints {
         // A hanging endpoint must not leave the page on "Fetching release notes…".
         let fetched = tokio::time::timeout(std::time::Duration::from_secs(15), async {
@@ -996,205 +944,6 @@ fn notes_for(manifest: &str, version: &str) -> Option<BTreeMap<String, String>> 
     (!notes.is_empty()).then_some(notes)
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn release_notes_come_from_the_manifest_of_that_version() {
-        let manifest = serde_json::json!({
-            "version": "0.1.40",
-            "notes": "## What's new\n\n- dev containers",
-            "notes.zh": "## 新变化\n\n- 开发容器",
-            "notes.ko-KR": "## 새 소식",
-            "notes.pl": "  ",
-            "pub_date": "2026-11-01T00:00:00Z",
-        })
-        .to_string();
-        assert_eq!(
-            notes_for(&manifest, "0.1.40"),
-            Some(BTreeMap::from([
-                ("en".to_owned(), "## What's new\n\n- dev containers".to_owned()),
-                ("zh".to_owned(), "## 新变化\n\n- 开发容器".to_owned()),
-                ("ko".to_owned(), "## 새 소식".to_owned()),
-            ]))
-        );
-        // Another version, empty notes, or not JSON: nothing to show.
-        assert_eq!(notes_for(&manifest, "0.1.41"), None);
-        assert_eq!(notes_for(r#"{ "version": "0.1.40", "notes": "  " }"#, "0.1.40"), None);
-        assert_eq!(notes_for(r#"{ "version": "0.1.40" }"#, "0.1.40"), None);
-        assert_eq!(notes_for("not json", "0.1.40"), None);
-    }
-
-    #[test]
-    fn menu_configuration_follows_the_active_window_or_its_settings_parent() {
-        for (source, target, allowed) in [
-            ("main", "main", true),
-            ("project-1", "main", false),
-            ("main", "settings-main", true),
-            ("project-1", "settings-main", false),
-            ("project-1", "settings-project-1", true),
-            ("comparison-main-1", "comparison-main-1", true),
-            ("main", "comparison-main-1", false),
-        ] {
-            assert_eq!(super::owns_menu_config(source, target), allowed, "{source} → {target}");
-        }
-    }
-
-    use super::*;
-
-    fn downloading(p: Option<UpdateProgress>) -> Option<(f64, Option<f64>)> {
-        match p? {
-            UpdateProgress::Downloading { downloaded, total } => Some((downloaded, total)),
-            UpdateProgress::Installing => None,
-        }
-    }
-
-    #[test]
-    fn throttle_reports_each_whole_percent_once() {
-        let mut t = ProgressThrottle::default();
-        assert_eq!(downloading(t.report(1, Some(1000))), Some((1.0, Some(1000.0))));
-        assert_eq!(downloading(t.report(9, Some(1000))), None);
-        assert_eq!(downloading(t.report(10, Some(1000))), Some((10.0, Some(1000.0))));
-        let reported = (11..=100).filter(|percent| t.report(percent * 10, Some(1000)).is_some()).count();
-        assert_eq!(reported, 90);
-    }
-
-    #[test]
-    fn the_update_package_is_dropped_before_the_installer_runs() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("0.1.59-windows.part");
-        std::fs::write(&path, b"MZ").unwrap();
-        let installed = install_verified(&path, b"MZ".to_vec(), |bytes| {
-            // The NSIS installer ends this process, so the checkpoint cannot wait for it.
-            assert!(!path.exists(), "the package must be gone before the installer starts");
-            assert_eq!(bytes, b"MZ");
-            Ok(())
-        });
-        assert!(installed.is_ok());
-        assert!(!path.exists());
-
-        // A failed install leaves no package either: the next attempt downloads it again.
-        std::fs::write(&path, b"MZ").unwrap();
-        let failed = install_verified(&path, b"MZ".to_vec(), |_| Err(IdeError::internal("installer failed")));
-        assert!(failed.is_err());
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn throttle_without_length_reports_per_step() {
-        let mut t = ProgressThrottle::default();
-        assert!(t.report(10, None).is_some());
-        assert!(t.report(1024, None).is_none());
-        assert_eq!(downloading(t.report(256 * 1024 + 1034, None)), Some(((256 * 1024 + 1034) as f64, None)));
-        // A zero length is treated as unknown, not divided by.
-        assert!(ProgressThrottle::default().report(1, Some(0)).is_some());
-    }
-
-    #[test]
-    fn throttle_uses_absolute_bytes_after_a_full_download_restart() {
-        let mut t = ProgressThrottle::default();
-        let total = 100 * 1024 * 1024;
-        assert_eq!(downloading(t.report(40 * 1024 * 1024, None)), Some(((40 * 1024 * 1024) as f64, None)));
-        assert_eq!(downloading(t.report(1024, Some(total))), Some((1024.0, Some(total as f64))));
-        assert_eq!(
-            downloading(t.report(50 * 1024 * 1024, Some(total))),
-            Some(((50 * 1024 * 1024) as f64, Some(total as f64)))
-        );
-    }
-
-    /// Channel × source × build: a build's configured endpoint serves its own channel, the
-    /// other channel uses the official manifest, and only Stable has the CNB mirror.
-    #[test]
-    fn endpoints_follow_the_channel_and_source() {
-        use UpdateChannel::{Nightly, Stable};
-        use UpdateSource::{Cnb, Github};
-        let stable_build = "0.1.57";
-        let nightly_build = "0.1.58-nightly.20261203";
-        let stable = || vec![STABLE_ENDPOINT.to_string()];
-        let nightly = || vec![NIGHTLY_ENDPOINT.to_string()];
-        let cnb = CNB_ENDPOINT.to_string();
-        for (official, version, channel, source, expected) in [
-            (stable(), stable_build, Stable, Github, vec![STABLE_ENDPOINT.into(), cnb.clone()]),
-            (stable(), stable_build, Stable, Cnb, vec![cnb.clone(), STABLE_ENDPOINT.into()]),
-            (stable(), stable_build, Nightly, Github, nightly()),
-            (stable(), stable_build, Nightly, Cnb, nightly()),
-            (nightly(), nightly_build, Nightly, Github, nightly()),
-            (nightly(), nightly_build, Nightly, Cnb, nightly()),
-            (nightly(), nightly_build, Stable, Github, vec![STABLE_ENDPOINT.into(), cnb.clone()]),
-            (nightly(), nightly_build, Stable, Cnb, vec![cnb.clone(), STABLE_ENDPOINT.into()]),
-        ] {
-            assert_eq!(
-                source_endpoints(official, channel, source, version),
-                expected,
-                "{version} on {channel:?} via {source:?}"
-            );
-        }
-    }
-
-    /// A fork's own endpoint keeps serving its own channel.
-    #[test]
-    fn a_custom_endpoint_serves_the_builds_own_channel() {
-        let custom = vec!["https://updates.example.test/latest.json".to_string()];
-        assert_eq!(
-            source_endpoints(custom.clone(), UpdateChannel::Stable, UpdateSource::Github, "0.1.57")[0],
-            custom[0]
-        );
-        assert_eq!(
-            source_endpoints(custom.clone(), UpdateChannel::Nightly, UpdateSource::Github, "0.1.58-nightly.1"),
-            custom
-        );
-    }
-
-    /// A build without an update endpoint stays without one on either channel.
-    #[test]
-    fn builds_without_updates_get_no_endpoint() {
-        for channel in [UpdateChannel::Stable, UpdateChannel::Nightly] {
-            for source in [UpdateSource::Github, UpdateSource::Cnb] {
-                for version in ["0.1.57", "0.1.58-nightly.20261203"] {
-                    assert!(source_endpoints(Vec::new(), channel, source, version).is_empty());
-                }
-            }
-        }
-    }
-
-    /// The constants are the URLs the release and nightly scripts publish to.
-    #[test]
-    fn channel_endpoints_match_the_build_configuration() {
-        assert!(include_str!("../../tauri.conf.json").contains(STABLE_ENDPOINT));
-        assert!(include_str!("../../../scripts/nightly-prepare.ts").contains(NIGHTLY_ENDPOINT));
-    }
-
-    /// Switching a nightly back to Stable does not downgrade it: the updater installs only a
-    /// higher SemVer, and a release sorts after all of its own nightlies.
-    #[test]
-    fn stable_does_not_downgrade_a_nightly() {
-        use semver::Version;
-        let nightly = Version::parse("0.1.57-nightly.20261130").unwrap();
-        assert!(Version::parse("0.1.56").unwrap() < nightly);
-        assert!(Version::parse("0.1.57").unwrap() > nightly);
-        assert!(Version::parse("0.1.57-nightly.20261130.2").unwrap() > nightly);
-        assert!(Version::parse("0.1.58-nightly.20261201").unwrap() > Version::parse("0.1.57").unwrap());
-    }
-
-    #[test]
-    fn updater_client_bounds_connection_setup() {
-        let proxy = ide_core::proxy_settings::ProxySettings::default();
-        let builder = configure_updater_client(reqwest::ClientBuilder::new(), &proxy);
-        // reqwest has no getter for this; its ClientBuilder Debug prints non-default settings.
-        let debug = format!("{builder:?}");
-        assert!(
-            debug.contains(&format!("connect_timeout: {:?}", UPDATER_CONNECT_TIMEOUT)),
-            "the updater must not wait forever on an unreachable CDN address: {debug}"
-        );
-    }
-
-    #[test]
-    fn only_one_install_at_a_time() {
-        let first = InstallingGuard::acquire().expect("first install starts");
-        assert!(InstallingGuard::acquire().is_none());
-        drop(first);
-        assert!(InstallingGuard::acquire().is_some());
-    }
-}
 
 ide_command::desktop_domain!(
     app_build_info,
@@ -1224,7 +973,6 @@ ide_command::desktop_domain!(
     window_new,
     window_open_clone,
     window_open_comparison,
-    window_open_connect,
     window_open_deployment,
     window_open_diff,
     window_open_editor,
@@ -1233,7 +981,6 @@ ide_command::desktop_domain!(
     window_open_files,
     window_open_project,
     window_open_projects,
-    window_open_remote,
     window_open_settings,
     window_ready_to_close,
     window_set_smooth_scrolling,

@@ -67,8 +67,6 @@ export function syncAssignments(
 export function validateListName(state: ChangelistState, name: string, exceptId?: string): string | null {
   const n = name.trim();
   if (!n) return "Name must not be empty";
-  // A server's lists are told apart by id (a Perforce number): two may share a name.
-  if (perforceRoot()) return null;
   if (state.lists.some((l) => l.id !== exceptId && l.name.toLowerCase() === n.toLowerCase()))
     return `A changelist named '${n}' already exists`;
   return null;
@@ -270,26 +268,11 @@ export function flushChangelists(): Promise<void> {
 // the server holds them, so they are read from it after every status change and
 // an edit made in the UI is sent to it instead of being saved in the project.
 
-/**
- * The selected repository's root when it is a Perforce workspace: its lists are the server's.
- * (A Subversion working copy keeps the IDE's lists, reconciled by `backendChangelists.ts`.)
- */
-export function perforceRoot(): string | null {
-  const s = useVcs.getState();
-  const root = s.repo ?? s.roots[0];
-  return root && s.kinds[root] === "perforce" ? root : null;
-}
 
 /** Ids the UI gave lists it created → the ids the server gave them, until the lists are read again. */
 const createdIds = new Map<string, string>();
 
 /** The changelist number behind a list id (0 = the default changelist). */
-export function perforceChange(id: string): number {
-  if (id === DEFAULT_LIST_ID) return 0;
-  const number = Number(createdIds.get(id) ?? id);
-  return Number.isInteger(number) ? number : 0;
-}
-
 /** The server's lists as the lists of the Commit window; `active` is kept when it still exists. */
 export function backendState(lists: readonly BackendChangelist[], root: string, active: string): ChangelistState {
   const files: Record<string, string> = {};
@@ -310,7 +293,7 @@ async function loadBackendChangelists(root: string): Promise<void> {
   const token = ++backendLoad;
   try {
     const lists = await call(commands.vcsBackendChangelists(root));
-    if (!lists || token !== backendLoad || backendEdits || perforceRoot() !== root) return;
+    if (!lists || token !== backendLoad || backendEdits) return;
     const { active } = useChangelists.getState().state;
     useChangelists.setState({
       state: backendState(lists, useVcs.getState().root ?? root, createdIds.get(active) ?? active),
@@ -382,7 +365,7 @@ export function updateChangelists(fn: (s: ChangelistState) => ChangelistState) {
   const cur = useChangelists.getState().state;
   const next = fn(cur);
   if (next === cur) return;
-  const backend = perforceRoot();
+  const backend: string | null = null;
   if (backend) {
     queueBackend(backend, cur, next);
     return;
@@ -435,7 +418,7 @@ export function installChangelists(): () => void {
   const sync = () => {
     const { status, root, available, statusLoaded, operations, heads } = useVcs.getState();
     if (!available || !root || !statusLoaded) return;
-    const backend = perforceRoot();
+    const backend: string | null = null;
     if (backend) {
       void loadBackendChangelists(backend);
       return;

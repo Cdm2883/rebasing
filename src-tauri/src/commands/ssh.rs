@@ -13,10 +13,7 @@ pub(crate) fn apply_ssh_settings(state: &AppState) {
 #[tauri::command]
 #[specta::specta]
 pub fn ssh_askpass_answer(state: State<'_, AppState>, id: u64, answer: Option<String>, remember: bool) {
-    // svn's prompts (`ide_host::svn`) share the askpass dialog.
-    if !ide_host::svn::answer_prompt(id, answer.clone())
-        && let Some(server) = &state.askpass
-    {
+    if let Some(server) = &state.askpass {
         server.answer(id, answer, remember);
     }
     state.sink.emit(IdeEvent::AskpassDone { id });
@@ -40,33 +37,4 @@ pub fn git_credential_forget(_state: State<'_, AppState>, key: String) {
     }
 }
 
-/// Tools › Start SSH Session: a shell on configuration `id` in a terminal tab, through the
-/// built-in client with the configuration's saved credentials.
-#[desktop_command(trust = always)]
-#[tauri::command]
-#[specta::specta]
-pub async fn ssh_open_terminal(
-    window: tauri::Window,
-    state: State<'_, AppState>,
-    id: String,
-    cwd: Option<String>,
-    cols: u16,
-    rows: u16,
-    on_output: tauri::ipc::Channel<String>,
-) -> IdeResult<ide_terminal::TerminalInfo> {
-    let host = state.host.clone();
-    ide_host::ops::term::spawn_ssh(
-        &host,
-        window.label(),
-        &id,
-        cwd.as_deref(),
-        cols,
-        rows,
-        std::sync::Arc::new(move |chunk| {
-            let _ = on_output.send(chunk);
-        }),
-    )
-    .await
-}
-
-ide_command::desktop_domain!(git_credential_forget, git_credentials, ssh_askpass_answer, ssh_open_terminal,);
+ide_command::desktop_domain!(git_credential_forget, git_credentials, ssh_askpass_answer);

@@ -120,19 +120,6 @@ export interface VcsSettingsValid {
   issueNavigation: IssueLinkValid[];
   /** Directory Mappings: repository roots excluded from / added to the detected ones. */
   mappings: { excluded: string[]; added: string[] };
-  /** Settings › Version Control › Subversion (`ide-core::workflow_settings::SvnSettings`). */
-  svn: {
-    executable: string;
-    interactive: boolean;
-    useCustomConfigDir: boolean;
-    configDir: string;
-    branchConfigurations: Record<string, SvnBranchConfigValid>;
-  };
-}
-
-export interface SvnBranchConfigValid {
-  trunkUrl: string;
-  branchLocations: string[];
 }
 
 /** Mirrors `ide-core::workflow_settings::LogLevelColors` defaults. */
@@ -408,7 +395,6 @@ export const DEFAULT_WORKFLOW: WorkflowSettings = {
     shelf: { removeApplied: false },
     issueNavigation: [],
     mappings: { excluded: [], added: [] },
-    svn: { executable: "", interactive: true, useCustomConfigDir: false, configDir: "", branchConfigurations: {} },
   },
   build: {
     openToolWindow: "onError",
@@ -618,27 +604,6 @@ export function validateVcs(raw: unknown): VcsSettingsValid {
     mappings: {
       excluded: strings(obj(v.mappings).excluded, d.mappings.excluded),
       added: strings(obj(v.mappings).added, d.mappings.added),
-    },
-    svn: {
-      executable: text(obj(v.svn).executable, d.svn.executable),
-      // Off by default on Windows, as the backend's default (svn asks on a hidden console there).
-      interactive: bool(obj(v.svn).interactive, usePlatform.getState().os !== "windows" && d.svn.interactive),
-      useCustomConfigDir: bool(obj(v.svn).useCustomConfigDir, d.svn.useCustomConfigDir),
-      configDir: text(obj(v.svn).configDir, d.svn.configDir),
-      branchConfigurations: Object.fromEntries(
-        Object.entries(obj(obj(v.svn).branchConfigurations))
-          .map(([k, cfg]) => {
-            const c = obj(cfg);
-            return [
-              k.trim(),
-              {
-                trunkUrl: text(c.trunkUrl, "").trim(),
-                branchLocations: strings(c.branchLocations, []).filter((s) => s.trim().length > 0),
-              },
-            ] as const;
-          })
-          .filter(([k]) => k.length > 0),
-      ),
     },
   };
 }

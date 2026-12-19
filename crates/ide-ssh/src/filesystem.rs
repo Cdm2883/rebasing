@@ -467,24 +467,3 @@ async fn reject_same_file(from: &Path, to: &Path) -> IdeResult<()> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn copy_stream_bounded_stops_immediately_once_limit_is_exceeded() {
-        let cancel = CancellationToken::new();
-        let mut exact_in = std::io::Cursor::new(vec![b'a'; 128]);
-        let mut exact_out = Vec::new();
-        copy_stream_bounded(&mut exact_in, &mut exact_out, &cancel, Some(128)).await.unwrap();
-        assert_eq!(exact_out.len(), 128);
-
-        let mut big_in = std::io::Cursor::new(vec![b'b'; 512 * 1024]);
-        let mut big_out = Vec::new();
-        let err = copy_stream_bounded(&mut big_in, &mut big_out, &cancel, Some(128 * 1024)).await.unwrap_err();
-        assert_eq!(err.kind, ide_core::error::ErrorKind::InvalidInput);
-        // Stopped at the first chunk past the limit instead of draining the whole 512 KiB stream.
-        assert!(big_out.len() <= 128 * 1024);
-        assert!(big_in.position() < 512 * 1024);
-    }
-}

@@ -12,7 +12,6 @@ pub async fn doc_open(host: &Host, window: &str, path: PathBuf) -> IdeResult<Doc
     let project = host.project(window)?;
     host.blocking(move || {
         let info = project.documents.open(&path)?;
-        project.index.mark_recent(&path);
         if let Some(dir) = path.parent().filter(|_| project.light) {
             project.watch_light_dir(dir);
         }
@@ -98,8 +97,7 @@ pub async fn doc_save(host: &Host, window: &str, doc: DocId) -> IdeResult<()> {
         remember_saved_encodings(&project);
         Ok(())
     })
-    .await?;
-    host.debugger.refresh_source_mirrors(host.owner_window(window)).await
+    .await
 }
 
 /// Load Changes from Disk: discards the buffer's unsaved changes and reads its file again.
@@ -114,17 +112,12 @@ pub async fn doc_reload_from_disk(host: &Host, window: &str, doc: DocId) -> IdeR
 #[command(trust = always)]
 pub async fn doc_autosave(host: &Host, window: &str, doc: DocId) -> IdeResult<bool> {
     let project = host.project(window)?;
-    let saved = host
-        .blocking(move || {
-            let saved = project.documents.autosave(doc)?;
-            remember_saved_encodings(&project);
-            Ok(saved)
-        })
-        .await?;
-    if saved {
-        host.debugger.refresh_source_mirrors(host.owner_window(window)).await?;
-    }
-    Ok(saved)
+    host.blocking(move || {
+        let saved = project.documents.autosave(doc)?;
+        remember_saved_encodings(&project);
+        Ok(saved)
+    })
+    .await
 }
 
 #[command(trust = always)]
@@ -148,9 +141,6 @@ pub async fn doc_snapshot(host: &Host, window: &str, doc: DocId) -> IdeResult<Do
 
 pub mod commands;
 pub use commands::*;
-
-#[cfg(test)]
-mod tests;
 
 ide_command::domain!(
     doc:

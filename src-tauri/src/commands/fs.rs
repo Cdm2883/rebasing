@@ -12,9 +12,6 @@ use tauri::{State, Window};
 #[tauri::command]
 #[specta::specta]
 pub async fn fs_open_with_system(window: Window, state: State<'_, AppState>, path: PathBuf) -> IdeResult<()> {
-    if state.remote_dev.get(window.label()).is_some() {
-        return Err(ide_core::IdeError::unavailable("files of a remote window open on their own machine"));
-    }
     let target = fs::system_open_target(&state.host, window.label(), path)?;
     state
         .host

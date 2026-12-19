@@ -1,4 +1,0 @@
-# Build output of the Unity stand-ins (see README.md) and Unity's own scratch folder.
-/Temp/
-/UnityStubs/Managed/
-/UnityStubs/*/obj/

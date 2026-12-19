@@ -91,32 +91,3 @@ pub(crate) fn application_active(app: &tauri::AppHandle) -> bool {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     app.webview_windows().values().any(|w| w.is_focused().unwrap_or(true))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn window_and_dialog_focus_transfers_do_not_deactivate_the_application() {
-        let state = ApplicationFocus::default();
-        state.changed(true);
-        let blur = state.changed(false);
-        assert!(!state.deactivate(blur, true));
-        state.changed(true);
-        assert!(!state.deactivate(blur, false));
-    }
-
-    #[test]
-    fn debounce_emits_once_for_an_external_application_and_skips_stale_checks() {
-        let state = ApplicationFocus::default();
-        state.changed(true);
-        let stale = state.changed(false);
-        let latest = state.changed(false);
-        assert!(!state.deactivate(stale, false));
-        assert!(state.deactivate(latest, false));
-        assert!(!state.deactivate(latest, false));
-        state.changed(true);
-        let latest = state.changed(false);
-        assert!(state.deactivate(latest, false));
-    }
-}

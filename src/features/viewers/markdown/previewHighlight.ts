@@ -1,5 +1,4 @@
-import { highlightIntoCurrent } from "@/editor/lsp/markdown";
-import { MERMAID_SELECTOR } from "./mermaid";
+import { highlightIntoCurrent } from "@/editor/markdown";
 
 const PREFETCH_PX = 600;
 
@@ -8,9 +7,7 @@ export function startPreviewHighlight(
   root: HTMLElement,
   completed: WeakSet<HTMLElement> = new WeakSet(),
 ): { dispose(): void } {
-  const codes = [...root.querySelectorAll<HTMLElement>("pre > code")].filter(
-    (code) => !completed.has(code) && !code.closest(MERMAID_SELECTOR),
-  );
+  const codes = [...root.querySelectorAll<HTMLElement>("pre > code")].filter((code) => !completed.has(code));
   const inRange = new Set<HTMLElement>();
   const pending = new Set<HTMLElement>();
   let live = true;

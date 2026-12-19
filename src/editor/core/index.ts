@@ -11,13 +11,10 @@ import {
   registerStatusItem,
   useContributions,
 } from "@/workbench/contributions";
-import { _provideCodePreview, _provideCopyPathChooser, _provideDocumentAttacher, editorsFor } from "@/editor/api";
+import { _provideCodePreview, _provideCopyPathChooser, _provideDocumentAttacher } from "@/editor/api";
 import { useDocMeta } from "./model/document";
 import { openCopyPathChooser } from "./copyPathChooser";
 import { isUntitledUri } from "@/platform/virtualDocs";
-import { formatDocument } from "@/editor/lsp/format";
-import { chooserTitle, locationItems, pinToFind } from "@/editor/lsp/navigation";
-import { openPopup } from "@/editor/lsp/popupStore";
 import { editorController, useTabs } from "./controller";
 import {
   canMaximizeInSplit,
@@ -36,6 +33,7 @@ import { EditorAreaView } from "./view/EditorArea";
 import { GotoLineDialog } from "./view/GotoLineDialog";
 import { PasteHistoryDialogHost, registerPasteHistoryActions } from "./view/PasteHistoryDialog";
 import { NavBarPopup } from "./view/NavBarPopup";
+import { Popups } from "@/editor/popups/Popups";
 import { installClipboardTracking } from "./clipboardHistory";
 import { installEmbeddedDocumentHost } from "./embeddedDocuments";
 import {
@@ -88,18 +86,6 @@ export function activate(): void | (() => void) {
     keepSavedTabs: () => ctrl.keepSavedTabs(),
     flushSession: () => ctrl.saveSession(),
     documentHistory: (command) => ctrl.documentHistory(command),
-    chooseDeclaration: async (targets, name, anchor) =>
-      openPopup({
-        kind: "list",
-        anchor,
-        title: chooserTitle("declaration", name, targets.length),
-        items: await locationItems(targets),
-        pin: pinToFind(name, targets),
-      }),
-    reformat: async (path) => {
-      const handle = editorsFor(path)[0];
-      return !!handle && (await formatDocument(handle.view, { explicit: false, selectionOnly: false })).applied;
-    },
     snapshotSplitLayouts: () => snapshotSplitLayouts(useTabs.getState().layout),
     canMaximizeActiveSplit: () => {
       const { layout, activePane } = useTabs.getState();
@@ -130,6 +116,7 @@ export function activate(): void | (() => void) {
     registerOverlay({ id: "editor.gotoLine", component: GotoLineDialog }),
     registerOverlay({ id: "editor.pasteHistory", component: PasteHistoryDialogHost }),
     registerOverlay({ id: "editor.navigationBar", component: NavBarPopup }),
+    registerOverlay({ id: "editor.popups", component: Popups }),
     installClipboardTracking(),
     installEmbeddedDocumentHost((path, doc) => ctrl.adoptDocument(path, doc)),
     registerStatusItem({

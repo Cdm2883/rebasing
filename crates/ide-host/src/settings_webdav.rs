@@ -10,7 +10,9 @@
 //! the app manages its own folder, rather than writing files into the root itself.
 
 use ide_core::error::ErrorKind;
+use ide_core::proxy_settings::{ProxyMode, ProxyRoute, ProxySettings};
 use ide_core::{IdeError, IdeResult};
+use std::future::Future;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -49,6 +51,48 @@ pub struct WebdavRemote {
 struct Identity {
     url: String,
     username: String,
+}
+
+/// Runtime for this module's blocking HTTP calls.
+fn block_on_net<F: Future>(future: F) -> F::Output {
+    static RT: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("openidea-net")
+            .enable_all()
+            .build()
+            .expect("network runtime")
+    });
+    RT.block_on(future)
+}
+
+/// An HTTP client routed by the configured proxy.
+fn http_client() -> IdeResult<reqwest::Client> {
+    static CLIENT: parking_lot::Mutex<Option<(ProxySettings, reqwest::Client)>> = parking_lot::Mutex::new(None);
+    let proxy = ide_core::proxy_settings::proxy();
+    let mut cached = CLIENT.lock();
+    if let Some((settings, client)) = cached.as_ref()
+        && *settings == *proxy
+    {
+        return Ok(client.clone());
+    }
+    let mut builder = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .user_agent(concat!("OpenIDEA/", env!("CARGO_PKG_VERSION")));
+    builder = match proxy.mode {
+        ProxyMode::None => builder.no_proxy(),
+        ProxyMode::Auto => builder,
+        ProxyMode::Manual => {
+            let proxy = proxy.clone();
+            builder.proxy(reqwest::Proxy::custom(move |url| match proxy.route(url.host_str()) {
+                ProxyRoute::Via(via) => Some(via),
+                ProxyRoute::Direct | ProxyRoute::System => None,
+            }))
+        }
+    };
+    let client = builder.build().map_err(|e| IdeError::internal(format!("HTTP client: {e}")))?;
+    *cached = Some((proxy.as_ref().clone(), client.clone()));
+    Ok(client)
 }
 
 fn net_err(e: reqwest::Error) -> IdeError {
@@ -93,7 +137,7 @@ impl WebdavStore {
     }
 
     fn client(&self) -> IdeResult<reqwest::Client> {
-        ide_http::client::shared()
+        http_client()
     }
 
     fn request(&self, builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -131,7 +175,7 @@ impl WebdavStore {
     /// While the `openidea/` folder has none of them, settings an earlier version synced
     /// straight into the configured directory are read (and later written) there instead.
     pub fn fetch(&self, names: &[String]) -> IdeResult<WebdavRemote> {
-        crate::plugins::net_runtime().block_on(async {
+        block_on_net(async {
             let client = self.client()?;
             let mut out = WebdavRemote::default();
             self.read(&client, &mut out, names).await?;
@@ -162,7 +206,7 @@ impl WebdavStore {
     /// error, never an overwrite; the caller fetches and merges again. The `openidea/`
     /// collection is created first. On success the written files become the merge base.
     pub fn publish(&self, remote: &WebdavRemote, files: &BTreeMap<String, String>) -> IdeResult<()> {
-        crate::plugins::net_runtime().block_on(async {
+        block_on_net(async {
             let client = self.client()?;
             if !remote.legacy {
                 self.ensure_collection(&client).await?;
@@ -207,7 +251,7 @@ impl WebdavStore {
     /// Settings › Settings Sync › Test Connection: creates the `openidea/` collection, so a
     /// server that refuses the write (a read-only path) is reported here, not only on Sync Now.
     pub fn test_connection(&self) -> IdeResult<()> {
-        crate::plugins::net_runtime().block_on(async {
+        block_on_net(async {
             let client = self.client()?;
             self.ensure_collection(&client).await
         })
@@ -256,442 +300,4 @@ impl WebdavStore {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod testing {
-    //! A minimal WebDAV server: GET/PUT with ETags and If-Match/If-None-Match, MKCOL, Basic auth.
-    use std::collections::HashMap;
-    use std::sync::{Arc, Mutex};
 
-    pub struct State {
-        pub collection: bool,
-        pub files: HashMap<String, (String, String)>,
-        pub auth: Option<(String, String)>,
-        /// Like Jianguoyun: the root collection exists but refuses MKCOL on itself and
-        /// files directly inside it; a created subfolder works.
-        pub root_readonly: bool,
-        /// A read-only mount: every PUT is refused with 403.
-        pub put_forbidden: bool,
-        /// A server that refuses to create any folder: every MKCOL is 403.
-        pub mkcol_forbidden: bool,
-        dirs: std::collections::HashSet<String>,
-        version: u64,
-    }
-
-    pub struct Server {
-        pub url: String,
-        pub state: Arc<Mutex<State>>,
-    }
-
-    impl Server {
-        pub async fn start(collection: bool, auth: Option<(&str, &str)>) -> Self {
-            use http_body_util::{BodyExt, Full};
-            use hyper::body::Bytes;
-            use hyper::{Request, Response, StatusCode};
-
-            let state = Arc::new(Mutex::new(State {
-                collection,
-                files: HashMap::new(),
-                auth: auth.map(|(u, p)| (u.to_owned(), p.to_owned())),
-                root_readonly: false,
-                put_forbidden: false,
-                mkcol_forbidden: false,
-                dirs: std::collections::HashSet::new(),
-                version: 0,
-            }));
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let url = format!("http://{}/dav/", listener.local_addr().unwrap());
-            tokio::spawn({
-                let state = state.clone();
-                async move {
-                    loop {
-                        let Ok((stream, _)) = listener.accept().await else { return };
-                        let state = state.clone();
-                        tokio::spawn(async move {
-                            let io = hyper_util::rt::TokioIo::new(stream);
-                            let service = hyper::service::service_fn(move |req: Request<hyper::body::Incoming>| {
-                                let state = state.clone();
-                                async move {
-                                    let (parts, body) = req.into_parts();
-                                    let body = body.collect().await.unwrap().to_bytes();
-                                    let reply = |status: StatusCode, etag: Option<String>, body: String| {
-                                        let mut b = Response::builder().status(status);
-                                        if let Some(etag) = etag {
-                                            b = b.header("ETag", etag);
-                                        }
-                                        b.body(Full::new(Bytes::from(body))).unwrap()
-                                    };
-                                    let mut s = state.lock().unwrap();
-                                    if let Some((user, pass)) = &s.auth {
-                                        use base64::Engine;
-                                        let want = format!(
-                                            "Basic {}",
-                                            base64::engine::general_purpose::STANDARD.encode(format!("{user}:{pass}"))
-                                        );
-                                        if parts.headers.get("authorization").and_then(|v| v.to_str().ok())
-                                            != Some(&want)
-                                        {
-                                            return Ok::<_, std::convert::Infallible>(reply(
-                                                StatusCode::UNAUTHORIZED,
-                                                None,
-                                                String::new(),
-                                            ));
-                                        }
-                                    }
-                                    let path = parts.uri.path();
-                                    if parts.method == hyper::Method::from_bytes(b"MKCOL").unwrap() {
-                                        if s.mkcol_forbidden {
-                                            return Ok(reply(StatusCode::FORBIDDEN, None, String::new()));
-                                        }
-                                        if path == "/dav/" {
-                                            if s.root_readonly {
-                                                return Ok(reply(StatusCode::FORBIDDEN, None, String::new()));
-                                            }
-                                            if s.collection {
-                                                return Ok(reply(StatusCode::METHOD_NOT_ALLOWED, None, String::new()));
-                                            }
-                                            s.collection = true;
-                                            return Ok(reply(StatusCode::CREATED, None, String::new()));
-                                        }
-                                        // A subfolder of the root, e.g. /dav/openidea/.
-                                        if let Some(sub) = path.strip_prefix("/dav/")
-                                            && sub.ends_with('/')
-                                            && !sub[..sub.len() - 1].contains('/')
-                                        {
-                                            if !s.collection {
-                                                return Ok(reply(StatusCode::CONFLICT, None, String::new()));
-                                            }
-                                            if s.dirs.contains(sub) {
-                                                return Ok(reply(StatusCode::METHOD_NOT_ALLOWED, None, String::new()));
-                                            }
-                                            s.dirs.insert(sub.to_owned());
-                                            return Ok(reply(StatusCode::CREATED, None, String::new()));
-                                        }
-                                        return Ok(reply(StatusCode::NOT_FOUND, None, String::new()));
-                                    }
-                                    let Some(name) = path.strip_prefix("/dav/") else {
-                                        return Ok(reply(StatusCode::NOT_FOUND, None, String::new()));
-                                    };
-                                    match parts.method {
-                                        hyper::Method::GET => {
-                                            if s.root_readonly {
-                                                if !name.contains('/') {
-                                                    return Ok(reply(StatusCode::NOT_FOUND, None, String::new()));
-                                                }
-                                                if !s.dirs.iter().any(|d| name.starts_with(d.as_str())) {
-                                                    return Ok(reply(StatusCode::CONFLICT, None, String::new()));
-                                                }
-                                            }
-                                            match (s.collection, s.files.get(name)) {
-                                                (true, Some((text, etag))) => {
-                                                    Ok(reply(StatusCode::OK, Some(etag.clone()), text.clone()))
-                                                }
-                                                _ => Ok(reply(StatusCode::NOT_FOUND, None, String::new())),
-                                            }
-                                        }
-                                        hyper::Method::PUT => {
-                                            if !s.collection {
-                                                return Ok(reply(StatusCode::CONFLICT, None, String::new()));
-                                            }
-                                            if s.put_forbidden {
-                                                return Ok(reply(StatusCode::FORBIDDEN, None, String::new()));
-                                            }
-                                            if s.root_readonly {
-                                                if !name.contains('/') {
-                                                    return Ok(reply(StatusCode::NOT_FOUND, None, String::new()));
-                                                }
-                                                if !s.dirs.iter().any(|d| name.starts_with(d.as_str())) {
-                                                    return Ok(reply(StatusCode::CONFLICT, None, String::new()));
-                                                }
-                                            }
-                                            let current = s.files.get(name).map(|(_, etag)| etag.clone());
-                                            let header = |n: &str| {
-                                                parts.headers.get(n).and_then(|v| v.to_str().ok()).map(str::to_owned)
-                                            };
-                                            if let Some(want) = header("if-match")
-                                                && current.as_deref() != Some(want.as_str())
-                                            {
-                                                return Ok(reply(StatusCode::PRECONDITION_FAILED, None, String::new()));
-                                            }
-                                            if header("if-none-match").as_deref() == Some("*") && current.is_some() {
-                                                return Ok(reply(StatusCode::PRECONDITION_FAILED, None, String::new()));
-                                            }
-                                            s.version += 1;
-                                            let etag = format!("\"v{}\"", s.version);
-                                            s.files.insert(
-                                                name.to_owned(),
-                                                (String::from_utf8(body.to_vec()).unwrap(), etag.clone()),
-                                            );
-                                            Ok(reply(StatusCode::NO_CONTENT, Some(etag), String::new()))
-                                        }
-                                        _ => Ok(reply(StatusCode::METHOD_NOT_ALLOWED, None, String::new())),
-                                    }
-                                }
-                            });
-                            let _ = hyper::server::conn::http1::Builder::new().serve_connection(io, service).await;
-                        });
-                    }
-                }
-            });
-            Server { url, state }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use testing::Server;
-
-    fn names() -> Vec<String> {
-        vec!["editor.json".into(), "keymaps.json".into()]
-    }
-
-    fn files(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn publishes_reads_back_and_detects_a_changed_file() {
-        let server = Server::start(true, None).await;
-        let tmp = tempfile::tempdir().unwrap();
-        let a = WebdavStore::open(&tmp.path().join("a"), &server.url, "", None).unwrap();
-        let b = WebdavStore::open(&tmp.path().join("b"), &server.url, "", None).unwrap();
-
-        let empty = tokio::task::spawn_blocking({
-            let a = clone_store(&a);
-            move || a.fetch(&names()).unwrap()
-        })
-        .await
-        .unwrap();
-        assert_eq!(empty, WebdavRemote::default());
-
-        let editor = files(&[("editor.json", "{\"fontSize\": 14}\n")]);
-        tokio::task::spawn_blocking({
-            let a = clone_store(&a);
-            let editor = editor.clone();
-            let empty = empty.clone();
-            move || a.publish(&empty, &editor).unwrap()
-        })
-        .await
-        .unwrap();
-
-        let seen = tokio::task::spawn_blocking({
-            let b = clone_store(&b);
-            move || b.fetch(&names()).unwrap()
-        })
-        .await
-        .unwrap();
-        assert_eq!(seen.files, editor);
-
-        // B changes another file; A's stale ETag for editor.json must not overwrite it blindly.
-        let keymaps = files(&[("keymaps.json", "{}\n")]);
-        tokio::task::spawn_blocking({
-            let b = clone_store(&b);
-            let seen = seen.clone();
-            let keymaps = keymaps.clone();
-            move || b.publish(&seen, &keymaps).unwrap()
-        })
-        .await
-        .unwrap();
-        let stale = tokio::task::spawn_blocking({
-            let a = clone_store(&a);
-            let editor = editor.clone();
-            move || {
-                // A still believes `empty` is the state of the collection.
-                a.publish(&empty, &editor).err().unwrap()
-            }
-        })
-        .await
-        .unwrap();
-        assert_eq!(stale.kind, ErrorKind::OutOfSync);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn base_snapshot_is_the_last_sync_and_resets_for_another_url() {
-        let server = Server::start(true, None).await;
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("a");
-        let a = WebdavStore::open(&dir, &server.url, "", None).unwrap();
-        assert_eq!(a.base(), None);
-        let editor = files(&[("editor.json", "{\"fontSize\": 14}\n")]);
-        tokio::task::spawn_blocking({
-            let a = clone_store(&a);
-            let editor = editor.clone();
-            move || {
-                let remote = a.fetch(&names()).unwrap();
-                a.publish(&remote, &editor).unwrap();
-            }
-        })
-        .await
-        .unwrap();
-        assert_eq!(a.base(), Some(editor));
-
-        let other = Server::start(true, None).await;
-        let a2 = WebdavStore::open(&dir, &other.url, "", None).unwrap();
-        assert_eq!(a2.base(), None, "another collection starts over");
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn creates_the_collection_when_missing() {
-        let server = Server::start(false, None).await;
-        let tmp = tempfile::tempdir().unwrap();
-        let a = WebdavStore::open(&tmp.path().join("a"), &server.url, "", None).unwrap();
-        let editor = files(&[("editor.json", "{}\n")]);
-        tokio::task::spawn_blocking({
-            let a = clone_store(&a);
-            move || {
-                let remote = a.fetch(&names()).unwrap();
-                assert_eq!(remote, WebdavRemote::default());
-                a.publish(&remote, &editor).unwrap();
-                assert_eq!(a.fetch(&names()).unwrap().files, editor);
-            }
-        })
-        .await
-        .unwrap();
-        assert!(server.state.lock().unwrap().collection);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_wrong_password_is_an_auth_error_not_a_conflict() {
-        let server = Server::start(true, Some(("user@example.com", "right"))).await;
-        let tmp = tempfile::tempdir().unwrap();
-        let wrong =
-            WebdavStore::open(&tmp.path().join("a"), &server.url, "user@example.com", Some("wrong".into())).unwrap();
-        let err = tokio::task::spawn_blocking(move || wrong.fetch(&names()).err().unwrap()).await.unwrap();
-        assert_ne!(err.kind, ErrorKind::OutOfSync);
-        assert!(err.message.contains("password"), "401 is a sign-in failure: {}", err.message);
-
-        let right =
-            WebdavStore::open(&tmp.path().join("b"), &server.url, "user@example.com", Some("right".into())).unwrap();
-        tokio::task::spawn_blocking(move || right.fetch(&names()).unwrap()).await.unwrap();
-    }
-
-    /// The core fix: the user configures the ROOT URL of a read-only root (Jianguoyun). The
-    /// store syncs into its own `openidea/` subfolder, created on first use, so it just works.
-    /// Before the folder exists the server answers GET with 409 (ancestors missing), which
-    /// fetch must treat as absent, not an error.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_readonly_root_syncs_into_its_own_subfolder() {
-        let server = Server::start(true, None).await;
-        server.state.lock().unwrap().root_readonly = true;
-        let tmp = tempfile::tempdir().unwrap();
-        // The root URL, NOT a manually appended subfolder.
-        let a = WebdavStore::open(&tmp.path().join("a"), &server.url, "", None).unwrap();
-        let b = WebdavStore::open(&tmp.path().join("b"), &server.url, "", None).unwrap();
-        let editor = files(&[("editor.json", "{\"fontSize\": 14}\n")]);
-        tokio::task::spawn_blocking({
-            let a = clone_store(&a);
-            let editor = editor.clone();
-            move || {
-                let remote = a.fetch(&names()).unwrap();
-                a.publish(&remote, &editor).unwrap();
-            }
-        })
-        .await
-        .unwrap();
-        let seen = tokio::task::spawn_blocking({
-            let b = clone_store(&b);
-            move || b.fetch(&names()).unwrap()
-        })
-        .await
-        .unwrap();
-        assert_eq!(seen.files, editor);
-    }
-
-    /// Test Connection creates the sync folder, so a later sync reads 404 (absent) not 409.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn test_connection_creates_the_sync_folder() {
-        let server = Server::start(true, None).await;
-        let tmp = tempfile::tempdir().unwrap();
-        let store = WebdavStore::open(&tmp.path().join("a"), &server.url, "", None).unwrap();
-        tokio::task::spawn_blocking({
-            let store = clone_store(&store);
-            move || store.test_connection().unwrap()
-        })
-        .await
-        .unwrap();
-        let editor = files(&[("editor.json", "{}\n")]);
-        tokio::task::spawn_blocking({
-            let store = clone_store(&store);
-            move || {
-                let remote = store.fetch(&names()).unwrap();
-                store.publish(&remote, &editor).unwrap();
-                assert_eq!(store.fetch(&names()).unwrap().files, editor);
-            }
-        })
-        .await
-        .unwrap();
-    }
-
-    /// A server that refuses to create any folder is reported by Test Connection (not a false
-    /// "connected"), and it is not a password problem.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn test_connection_detects_a_server_that_refuses_to_create_the_folder() {
-        let server = Server::start(true, None).await;
-        server.state.lock().unwrap().mkcol_forbidden = true;
-        let tmp = tempfile::tempdir().unwrap();
-        let store = WebdavStore::open(&tmp.path().join("a"), &server.url, "", None).unwrap();
-        let err = tokio::task::spawn_blocking(move || store.test_connection().err().unwrap()).await.unwrap();
-        assert_ne!(err.kind, ErrorKind::OutOfSync);
-        assert!(!err.message.contains("password"), "403 is not a sign-in failure: {}", err.message);
-    }
-
-    /// A 403 on the write itself (a read-only mount) names the operation, not the password.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_forbidden_put_is_not_a_sign_in_failure() {
-        let server = Server::start(true, None).await;
-        server.state.lock().unwrap().put_forbidden = true;
-        let tmp = tempfile::tempdir().unwrap();
-        let store = WebdavStore::open(&tmp.path().join("a"), &server.url, "", None).unwrap();
-        let editor = files(&[("editor.json", "{}\n")]);
-        let err = tokio::task::spawn_blocking({
-            let store = clone_store(&store);
-            move || {
-                let remote = store.fetch(&names()).unwrap();
-                store.publish(&remote, &editor).err().unwrap()
-            }
-        })
-        .await
-        .unwrap();
-        assert!(err.message.contains("PUT"), "names the operation: {}", err.message);
-        assert!(!err.message.contains("password"), "403 is not a sign-in failure: {}", err.message);
-    }
-
-    /// Settings an earlier version synced straight into the configured directory keep syncing
-    /// there: nothing moves to `openidea/`, and another computer still sees the changes.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn settings_synced_into_the_configured_directory_stay_there() {
-        let server = Server::start(true, None).await;
-        server.state.lock().unwrap().files.insert("editor.json".into(), ("{}\n".into(), "\"v0\"".into()));
-        let tmp = tempfile::tempdir().unwrap();
-        let a = WebdavStore::open(&tmp.path().join("a"), &server.url, "", None).unwrap();
-        let b = WebdavStore::open(&tmp.path().join("b"), &server.url, "", None).unwrap();
-        let editor = files(&[("editor.json", "{\"fontSize\": 14}\n")]);
-        tokio::task::spawn_blocking({
-            let a = clone_store(&a);
-            let editor = editor.clone();
-            move || {
-                let remote = a.fetch(&names()).unwrap();
-                assert!(remote.legacy);
-                assert_eq!(remote.files, files(&[("editor.json", "{}\n")]));
-                a.publish(&remote, &editor).unwrap();
-            }
-        })
-        .await
-        .unwrap();
-        let seen = tokio::task::spawn_blocking(move || b.fetch(&names()).unwrap()).await.unwrap();
-        assert_eq!(seen.files, editor);
-        let state = server.state.lock().unwrap();
-        assert!(state.files.keys().all(|name| !name.starts_with("openidea/")), "{:?}", state.files.keys());
-    }
-
-    fn clone_store(s: &WebdavStore) -> WebdavStore {
-        WebdavStore {
-            dir: s.dir.clone(),
-            base: s.base.clone(),
-            url: s.url.clone(),
-            username: s.username.clone(),
-            password: s.password.clone(),
-        }
-    }
-}

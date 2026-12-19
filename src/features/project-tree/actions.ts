@@ -28,7 +28,6 @@ import {
   copySelection,
   delegate,
   deleteSelection,
-  findFileUsages,
   folderOf,
   leadNode,
   openCopyDialog,
@@ -37,7 +36,6 @@ import {
   openSelection,
   openSelectionInRightSplit,
   paste,
-  reformatNodes,
   reloadFromDisk,
   openWithAssociatedApp,
   revealInFinder,
@@ -626,36 +624,6 @@ export function registerProjectActions(): () => void {
       run: ({ arg }) => {
         const node = nodesFrom(arg)[0];
         if (node) delegate("vcs.localHistory", node.path);
-      },
-    },
-    {
-      id: "project.findUsages",
-      title: "Find Usages of File",
-      category: "Project View",
-      when: FOCUS,
-      keywords: ["references", "imports"],
-      run: ({ arg }) => {
-        const node = nodesFrom(arg)[0];
-        if (node && !node.dir) void findFileUsages(node.path);
-      },
-    },
-    {
-      id: "project.reformatCode",
-      title: "Reformat Code",
-      category: "Project View",
-      hidden: true,
-      when: FOCUS,
-      run: ({ arg }) => void reformatNodes(nodesFrom(arg)),
-    },
-    {
-      id: "project.optimizeImports",
-      title: "Optimize Imports in File",
-      category: "Project View",
-      hidden: true,
-      when: FOCUS,
-      run: ({ arg }) => {
-        const node = nodesFrom(arg)[0];
-        if (node && !node.dir) delegate("code.optimizeImportsFile", { path: node.path });
       },
     },
     {

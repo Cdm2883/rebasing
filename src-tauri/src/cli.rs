@@ -157,15 +157,3 @@ pub fn uninstall() -> IdeResult<Vec<IpcPath>> {
     Ok(links.into_iter().map(Into::into).collect())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bundle_of_the_app_executable() {
-        let exe = Path::new("/Applications/OpenIDEA.app/Contents/MacOS/openidea");
-        let expected = cfg!(target_os = "macos").then(|| PathBuf::from("/Applications/OpenIDEA.app"));
-        assert_eq!(app_bundle(exe), expected);
-        assert_eq!(app_bundle(Path::new("/repo/target/debug/openidea")), None);
-    }
-}

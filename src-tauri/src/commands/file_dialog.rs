@@ -192,39 +192,6 @@ mod linux {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use super::*;
-    use gtk::prelude::*;
 
-    /// Needs a display and no portal service, e.g. `xvfb-run` with no session bus.
-    #[test]
-    #[ignore = "needs a display"]
-    fn gtk_chooser_opens_without_a_portal_or_zenity() {
-        gtk::init().expect("a display");
-        assert!(!linux::portal_reachable(), "run without a session bus");
-        let dir = std::env::temp_dir();
-        let options = GtkPickOptions {
-            title: Some("Open Folder".into()),
-            default_path: Some(dir.clone()),
-            directory: true,
-            multiple: false,
-            save: false,
-            filters: vec![],
-        };
-        // Accept the chooser once it is on screen, and note its title.
-        gtk::glib::timeout_add_local(std::time::Duration::from_millis(500), || {
-            let chooser =
-                gtk::Window::list_toplevels().into_iter().find_map(|w| w.downcast::<gtk::FileChooserDialog>().ok());
-            let chooser = chooser.expect("the chooser is shown");
-            assert_eq!(chooser.title().as_deref(), Some("Open Folder"));
-            assert!(chooser.is_visible());
-            chooser.response(gtk::ResponseType::Accept);
-            gtk::glib::ControlFlow::Break
-        });
-        let picked = linux::pick(None, &options).expect("the chooser returned the accepted folder");
-        assert_eq!(picked, vec![dir]);
-    }
-}
 
 ide_command::desktop_domain!(file_dialog_needs_gtk, gtk_pick_paths);

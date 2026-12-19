@@ -83,19 +83,6 @@ function WorkspaceDialog({ mode, onClose }: { mode: "create" | "manage"; onClose
       }
     };
   }, []);
-  // The proposed location is often taken by the workspace created there before.
-  const [proposed] = useState(path);
-  useEffect(() => {
-    if (mode !== "create" || !proposed) return;
-    let live = true;
-    const parent = dirname(proposed);
-    call(commands.scaffoldFreeName(parent, basename(proposed)))
-      .then((free) => live && setPath((current) => (current === proposed ? `${parent}/${free}` : current)))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [mode, proposed]);
   // The form stays disabled until the prompt closes and the save finishes.
   useEffect(() => {
     if (!busy && returnToLocation.current) {

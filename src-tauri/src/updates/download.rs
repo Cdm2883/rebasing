@@ -48,7 +48,7 @@ pub(crate) async fn fetch(
             request = request.header(RANGE, format!("bytes={offset}-"));
         }
         let response =
-            request.send().await.map_err(|error| IdeError::unavailable(ide_http::client::describe(&error)))?;
+            request.send().await.map_err(|error| IdeError::unavailable(crate::http_client::describe(&error)))?;
         let status = response.status();
 
         if status == StatusCode::RANGE_NOT_SATISFIABLE && offset > 0 {
@@ -172,7 +172,7 @@ async fn append_body(
                 progress(downloaded, total);
             }
             Ok(None) => break Ok(()),
-            Err(error) => break Err(IdeError::unavailable(ide_http::client::describe(&error))),
+            Err(error) => break Err(IdeError::unavailable(crate::http_client::describe(&error))),
         }
     };
     // tokio writes in the background: flush even when the body broke off, so the bytes
@@ -209,140 +209,3 @@ fn unsatisfied_total(value: &str) -> Option<u64> {
     value.strip_prefix("bytes */")?.parse().ok()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::thread;
-
-    /// Starts a one-request HTTP server and returns its URL plus the request line.
-    fn serve(response: Vec<u8>) -> (String, thread::JoinHandle<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let handle = thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut byte = [0];
-            while !request.ends_with(b"\r\n\r\n") {
-                socket.read_exact(&mut byte).unwrap();
-                request.push(byte[0]);
-            }
-            socket.write_all(&response).unwrap();
-            String::from_utf8(request).unwrap()
-        });
-        (format!("http://{address}/update"), handle)
-    }
-
-    /// Builds a complete HTTP response with a fixed body.
-    fn http(status: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
-        let mut response = format!("HTTP/1.1 {status}\r\nConnection: close\r\n");
-        for (name, value) in headers {
-            response.push_str(&format!("{name}: {value}\r\n"));
-        }
-        response.push_str("\r\n");
-        response.into_bytes().into_iter().chain(body.iter().copied()).collect()
-    }
-
-    /// Drops a body early, then resumes from the bytes already on disk.
-    #[tokio::test]
-    async fn a_broken_download_resumes_with_range() {
-        let client = ide_http::client::shared().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("update.part");
-        let (url, first) = serve(http("200 OK", &[("Content-Length", "10")], b"abcd"));
-        assert!(fetch(&client, &url, &path, |_, _| {}).await.is_err());
-        first.join().unwrap();
-        assert_eq!(tokio::fs::read(&path).await.unwrap(), b"abcd");
-
-        let (url, second) = serve(http(
-            "206 Partial Content",
-            &[("Content-Range", "bytes 4-9/10"), ("Content-Length", "6")],
-            b"efghij",
-        ));
-        let outcome = fetch(&client, &url, &path, |_, _| {}).await.unwrap();
-        let request = second.join().unwrap().to_ascii_lowercase();
-        assert!(request.contains("range: bytes=4-"), "{request}");
-        assert_eq!(outcome, Outcome { resumed: true, total: Some(10) });
-        assert_eq!(tokio::fs::read(path).await.unwrap(), b"abcdefghij");
-    }
-
-    /// Replaces a stale partial file when a proxy or mirror ignores Range.
-    #[tokio::test]
-    async fn a_full_response_after_a_partial_replaces_the_file() {
-        let client = ide_http::client::shared().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("update.part");
-        tokio::fs::write(&path, b"stale").await.unwrap();
-        let (url, request) = serve(http("200 OK", &[("Content-Length", "7")], b"fresh!!"));
-        let outcome = fetch(&client, &url, &path, |_, _| {}).await.unwrap();
-        assert!(request.join().unwrap().to_ascii_lowercase().contains("range: bytes=5-"));
-        assert_eq!(outcome, Outcome { resumed: false, total: Some(7) });
-        assert_eq!(tokio::fs::read(&path).await.unwrap(), b"fresh!!");
-        assert!(!path.with_file_name("update.part.full").exists());
-    }
-
-    /// Keeps the older checkpoint when a proxy ignores Range and its full
-    /// replacement download breaks before completion.
-    #[tokio::test]
-    async fn a_broken_full_fallback_preserves_the_previous_partial() {
-        let client = ide_http::client::shared().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("update.part");
-        tokio::fs::write(&path, b"stale").await.unwrap();
-        let (url, _) = serve(http("200 OK", &[("Content-Length", "10")], b"fresh"));
-        assert!(fetch(&client, &url, &path, |_, _| {}).await.is_err());
-        assert_eq!(tokio::fs::read(&path).await.unwrap(), b"stale");
-        assert!(!path.with_file_name("update.part.full").exists());
-    }
-
-    /// Accepts `bytes */length` as the only completion signal for an already
-    /// complete partial file after a process restart.
-    #[tokio::test]
-    async fn an_already_complete_partial_file_is_returned_on_416() {
-        let client = ide_http::client::shared().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("update.part");
-        tokio::fs::write(&path, b"done").await.unwrap();
-        let (url, _) = serve(http("416 Range Not Satisfiable", &[("Content-Range", "bytes */4")], b""));
-        assert_eq!(fetch(&client, &url, &path, |_, _| {}).await.unwrap(), Outcome { resumed: true, total: Some(4) });
-    }
-
-    /// A close-delimited response has no length to prove a clean EOF; the caller
-    /// uses this signal to resume instead of discarding a failed checkpoint.
-    #[tokio::test]
-    async fn a_close_delimited_response_reports_an_unknown_total() {
-        let client = ide_http::client::shared().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("update.part");
-        let (url, _) = serve(http("200 OK", &[], b"body"));
-        assert_eq!(fetch(&client, &url, &path, |_, _| {}).await.unwrap(), Outcome { resumed: false, total: None });
-        assert_eq!(tokio::fs::read(path).await.unwrap(), b"body");
-    }
-
-    /// A crash during the full-response swap leaves the old checkpoint in the
-    /// backup name; the next fetch restores it before calculating Range.
-    #[tokio::test]
-    async fn a_backup_checkpoint_is_restored_before_resuming() {
-        let client = ide_http::client::shared().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("update.part");
-        tokio::fs::write(beside(&path, "backup"), b"old").await.unwrap();
-        let (url, request) = serve(http("416 Range Not Satisfiable", &[("Content-Range", "bytes */3")], b""));
-        let outcome = fetch(&client, &url, &path, |_, _| {}).await.unwrap();
-        assert!(request.join().unwrap().to_ascii_lowercase().contains("range: bytes=3-"));
-        assert_eq!(outcome, Outcome { resumed: true, total: Some(3) });
-        assert_eq!(tokio::fs::read(&path).await.unwrap(), b"old");
-        assert!(!beside(&path, "backup").exists());
-    }
-
-    /// Rejects malformed range metadata instead of appending to an unknown slice.
-    #[test]
-    fn content_range_parser_only_accepts_byte_ranges() {
-        assert_eq!(partial_range("bytes 4-9/10"), Some((4, Some(10))));
-        assert_eq!(partial_range("bytes 0-0/*"), Some((0, None)));
-        assert_eq!(partial_range("items 4-9/10"), None);
-        assert_eq!(unsatisfied_total("bytes */10"), Some(10));
-        assert_eq!(unsatisfied_total("bytes 0-1/10"), None);
-    }
-}

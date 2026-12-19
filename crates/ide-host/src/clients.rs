@@ -194,12 +194,12 @@ impl Clients {
 }
 
 fn is_utility_client(name: &str) -> bool {
-    name.starts_with("desktop-browse-") || name.starts_with("cli-") || name.ends_with("-plugin-sync")
+    name.starts_with("desktop-browse-") || name.starts_with("cli-")
 }
 
 impl PeerHandle for Clients {
-    /// The interactive desktop window that connected last: it answers the plugins' questions
-    /// (secrets, sign-in). Utility streams (`desktop-browse`, `cli-*`, `*-plugin-sync`) never
+    /// The interactive desktop window that connected last. Utility streams (`desktop-browse`,
+    /// `cli-*`) never
     /// preempt an active interactive desktop client.
     fn current(&self) -> Option<Peer> {
         let inner = self.inner.read();
@@ -234,54 +234,3 @@ impl ide_core::EventSink for WindowSink {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_client_names_only_its_own_windows() {
-        let desktop = ClientKind::Desktop(Some("laptop.main".into()));
-        let earlier = ClientKind::Desktop(None);
-        let phone = ClientKind::Phone("mobile-abc-".into());
-        assert_eq!(desktop.server_window("main").unwrap(), "laptop.main|main");
-        assert_eq!(desktop.own_window("laptop.main|mobile-abc-main"), Some("mobile-abc-main"));
-        assert_eq!(desktop.own_window("other|main"), None);
-        assert_eq!(earlier.server_window("main").unwrap(), "main");
-        assert_eq!(earlier.own_window("laptop.main|main"), None);
-        assert!(phone.server_window("main").is_err());
-        assert_eq!(phone.own_window("mobile-abc-main"), Some("mobile-abc-main"));
-        assert!(ClientKind::Pending.server_window("main").is_err());
-    }
-
-    #[tokio::test]
-    async fn current_peer_prefers_interactive_desktop_over_utility_streams() {
-        let clients = Clients::default();
-        let make_peer = || {
-            let (a, b) = tokio::io::duplex(256);
-            let (r, w) = tokio::io::split(a);
-            (Peer::connect(r, w, Arc::new(ide_jsonrpc::NoopHandler)), b)
-        };
-        let (main_peer, mut main_rx) = make_peer();
-        let (sync_peer, _sync_rx) = make_peer();
-        let (browse_peer, _browse_rx) = make_peer();
-
-        clients.add(main_peer.clone(), ClientKind::Desktop(Some("desk1.main".into())));
-        clients.add(sync_peer.clone(), ClientKind::Desktop(Some("desk1.main-plugin-sync".into())));
-        clients.add(browse_peer.clone(), ClientKind::Desktop(Some("desktop-browse-1".into())));
-
-        let current = clients.current().expect("current peer");
-        current.notify("ping", serde_json::json!({})).unwrap();
-        let mut buf = [0u8; 64];
-        let n = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            tokio::io::AsyncReadExt::read(&mut main_rx, &mut buf),
-        )
-        .await
-        .expect("interactive desktop peer should receive current() messages")
-        .unwrap();
-        assert!(n > 0);
-        main_peer.kill();
-        sync_peer.kill();
-        browse_peer.kill();
-    }
-}

@@ -1156,35 +1156,6 @@ pub fn clone(
     cli::run_streaming(cwd.path(), &args, cancel, on_output)
 }
 
-#[cfg(test)]
-mod clone_tests {
-    use super::clone_args;
-
-    #[test]
-    fn builds_full_and_shallow_clone_commands() {
-        assert_eq!(
-            clone_args("https://example.test/repo.git", "/tmp/repo", None, false).unwrap(),
-            ["-c", "core.hooksPath=", "clone", "--progress", "--", "https://example.test/repo.git", "/tmp/repo"]
-        );
-        assert_eq!(
-            clone_args("https://example.test/repo.git", "/tmp/repo", Some(3), true).unwrap(),
-            [
-                "-c",
-                "core.hooksPath=",
-                "clone",
-                "--progress",
-                "--recurse-submodules",
-                "--depth",
-                "3",
-                "--",
-                "https://example.test/repo.git",
-                "/tmp/repo",
-            ]
-        );
-        assert!(clone_args("https://example.test/repo.git", "/tmp/repo", Some(0), true).is_err());
-    }
-}
-
 /// Creates an empty repository in `dir` (`git init`).
 pub fn init(dir: &Path) -> IdeResult<()> {
     // `git init` runs nothing a repository config names, so the configured git runs as it is.

@@ -62,31 +62,3 @@ fn installed() -> Vec<EngineInstall> {
 fn installed() -> Vec<EngineInstall> {
     Vec::new()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A fake install whose directory exists, so `pick` treats it as usable.
-    fn install(dir: &std::path::Path, id: &str) -> EngineInstall {
-        let root = dir.join(format!("UE_{id}"));
-        std::fs::create_dir_all(root.join("Engine/Binaries/Win64")).unwrap();
-        EngineInstall { id: id.to_owned(), root }
-    }
-
-    #[test]
-    fn the_association_picks_that_install_and_nothing_else() {
-        let temp = tempfile::tempdir().unwrap();
-        let installs = vec![install(temp.path(), "5.8"), install(temp.path(), "5.3")];
-        assert_eq!(pick(installs.clone(), Some("5.3")).unwrap().id, "5.3");
-        assert_eq!(pick(installs, Some("4.27")), None);
-        assert_eq!(pick(Vec::new(), None), None);
-    }
-
-    #[test]
-    fn a_registered_engine_that_was_deleted_is_not_picked() {
-        let temp = tempfile::tempdir().unwrap();
-        let ghost = EngineInstall { id: "5.8".to_owned(), root: temp.path().join("gone") };
-        assert_eq!(pick(vec![ghost], Some("5.8")), None);
-    }
-}

@@ -1,7 +1,7 @@
 /** IDEA keeps editors on files that a refactoring moves or renames: they reopen at the new paths. */
 import type { FileMove } from "@/bindings";
 import { openEditorPaths } from "@/editor/api";
-import { offsetsToRange } from "@/editor/lsp/positions";
+import { offsetsToRange } from "@/editor/positions";
 import { movedPath, notifyFilesMoved, trackFileMove } from "@/platform/fileOps";
 import { emitLocalIdeEvent } from "@/platform/ipc";
 import { isSameOrInside } from "@/platform/paths";

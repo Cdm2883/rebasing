@@ -3,7 +3,7 @@
  * records the notes; a version installed outside the app reads the manifest.
  */
 import { useEffect, useState } from "react";
-import { useMarkupHtml } from "@/editor/lsp/markdown";
+import { useMarkupHtml } from "@/editor/markdown";
 import { DEFAULT_LOCALE, useI18n, useT } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";

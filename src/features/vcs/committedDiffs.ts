@@ -4,9 +4,9 @@ import { stripSlash } from "./model";
 import { refreshPathsNow, statusOf } from "./store";
 
 const base = (s: DiffSide) =>
-  (s.type === "rev" && !s.svn && (s.rev === "HEAD" || s.rev === ":0")) || (s.type === "text" && !!s.absent);
+  (s.type === "rev" && (s.rev === "HEAD" || s.rev === ":0")) || (s.type === "text" && !!s.absent);
 const local = (s: DiffSide) =>
-  s.type === "worktree" || (s.type === "rev" && !s.svn && s.rev === ":0") || (s.type === "text" && !!s.absent);
+  s.type === "worktree" || (s.type === "rev" && s.rev === ":0") || (s.type === "text" && !!s.absent);
 
 /** A diff of the file's local changes (HEAD or the index ↔ the working copy or the index), as the Commit window opens it. */
 export function isLocalChangesDiff(data: DiffData): boolean {

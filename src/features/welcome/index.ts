@@ -7,10 +7,8 @@ import {
   provideProjectPopup,
   provideWelcomeView,
   registerOverlay,
-  registerRunAnythingProvider,
 } from "@/workbench/contributions";
 import { RecentProjectsPopup, showRecentProjectsPopup } from "./RecentProjectsPopup";
-import { projectsRunAnything } from "./runAnything";
 import { reopenLastProject, trackSession } from "./session";
 import { WelcomeView } from "./WelcomeView";
 
@@ -21,7 +19,6 @@ export function activate(): () => void {
     provideWelcomeView(WelcomeView),
     provideProjectPopup(lazyComponent(() => import("./ProjectPopup").then((m) => m.ProjectPopup), { prefetch: true })),
     registerOverlay({ id: "welcome.recentProjects", component: RecentProjectsPopup }),
-    registerRunAnythingProvider(projectsRunAnything),
     registerActions([
       {
         id: "welcome.recentProjects",

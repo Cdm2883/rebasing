@@ -5,7 +5,6 @@ import styles from "../GitLog.module.css";
 import { historyFileChanges, type LogChange } from "../logChanges";
 import { useGitLog } from "../logStore";
 import { commitKey, commitRepo } from "../multiRoot";
-import { useVcsKind } from "../store";
 import { ChangePreview, loadLogChanges } from "./CommitDetails";
 import { useReadOnlyLog } from "./logHooks";
 
@@ -17,7 +16,7 @@ export function FileHistoryDiffPreview({ commits, target }: { commits: Commit[];
   const selection = useGitLog((s) => s.selection);
   const commit = selection.length === 1 ? commits.find((c) => commitKey(c) === selection[0]) : undefined;
   const commitRoot = commit ? commitRepo(commit) : null;
-  const kind = useVcsKind(commitRoot);
+  const kind = "git" as const;
   const readOnly = useReadOnlyLog();
   const key = commit ? `${commitKey(commit)}\0${kind}\0${target}` : null;
   const [result, setResult] = useState<{ key: string; change?: LogChange; error?: string } | null>(null);

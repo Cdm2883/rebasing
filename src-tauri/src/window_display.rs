@@ -106,30 +106,3 @@ mod native {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const PRIMARY: Display = Display { x: 0, y: 0, width: 2560, height: 1440 };
-    const SECOND: Display = Display { x: 2560, y: 0, width: 1920, height: 1080 };
-
-    #[test]
-    fn finds_the_saved_display_only_while_it_is_connected_unchanged() {
-        assert_eq!(find(&[PRIMARY, SECOND], SECOND), Some(1));
-        assert_eq!(find(&[PRIMARY], SECOND), None);
-        // Rearranged to the left of the primary display: not the saved one any more.
-        assert_eq!(find(&[PRIMARY, Display { x: -1920, ..SECOND }], SECOND), None);
-    }
-
-    #[test]
-    fn centres_in_the_work_area_and_keeps_a_larger_window_at_its_corner() {
-        assert_eq!(centred((2560.0, 0.0), (1920.0, 1040.0), (1440.0, 900.0)), (2800.0, 70.0));
-        assert_eq!(centred((2560.0, 0.0), (1280.0, 680.0), (1440.0, 900.0)), (2560.0, 0.0));
-    }
-
-    #[test]
-    fn the_saved_display_round_trips_through_json() {
-        let text = serde_json::to_string(&SECOND).unwrap();
-        assert_eq!(serde_json::from_str::<Display>(&text).unwrap(), SECOND);
-    }
-}

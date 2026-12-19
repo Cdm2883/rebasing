@@ -5,12 +5,10 @@
  */
 import { completionStatus, currentCompletions } from "@codemirror/autocomplete";
 import { syntaxParserRunning } from "@codemirror/language";
-import { forEachDiagnostic } from "@codemirror/lint";
 import { executeAction } from "@/platform/actions";
 import { bindingsFor } from "@/platform/keymap";
 import { activeEditor } from "@/editor/api";
 import { docBackend, type MemoryBackend } from "@/editor/core/backend";
-import { subscribeDiagnostics } from "@/editor/lsp/diagnostics";
 import type { Commit, CompletionItem, CompletionKind, LogQuery } from "@/bindings";
 import { openProject, useProject } from "@/platform/project";
 import { setInvokeRoute } from "@/platform/tauriCore";
@@ -20,10 +18,6 @@ export interface PerfProbe {
   /** Seeds file contents for the in-memory document backend (plain-browser mode). */
   seed(path: string, text: string): void;
   openFile(path: string): Promise<void>;
-  /** Opens a document while observing fresh backend publications, excluding cached/local diagnostics. */
-  openFileForDiagnostics(path: string, source: string): Promise<number>;
-  /** Whether the current opening has received its producer's publication and is still active. */
-  diagnosticsPublished(generation: number): boolean;
   /** Opens project `path` in this window (as the welcome screen does), without the window chooser. */
   openProject(path: string): Promise<void>;
   runAction(id: string, arg?: unknown): Promise<boolean>;
@@ -195,9 +189,6 @@ function requireView() {
 }
 
 export function installPerfProbe(): () => void {
-  let diagnosticGeneration = 0;
-  let diagnosticOpening: { generation: number; path: string; doc: number | null; published: boolean } | null = null;
-  let stopDiagnostics: (() => void) | null = null;
   const probe: PerfProbe = {
     seed(path, text) {
       const backend = docBackend() as Partial<MemoryBackend>;
@@ -205,40 +196,6 @@ export function installPerfProbe(): () => void {
       backend.files.set(path, text);
     },
     openFile: (path) => editorService().openFile(path),
-    async openFileForDiagnostics(path, source) {
-      stopDiagnostics?.();
-      const opening = { generation: ++diagnosticGeneration, path, doc: null as number | null, published: false };
-      diagnosticOpening = opening;
-      stopDiagnostics = subscribeDiagnostics(path, (publication) => {
-        if (diagnosticOpening === opening && publication?.source === source) opening.published = true;
-      });
-      try {
-        await editorService().openFile(path);
-        const editor = activeEditor();
-        if (diagnosticOpening !== opening || editor?.ctx.path !== path)
-          throw new Error("diagnostics opening was superseded");
-        opening.doc = editor.ctx.doc;
-        return opening.generation;
-      } catch (error) {
-        if (diagnosticOpening === opening) {
-          stopDiagnostics?.();
-          stopDiagnostics = null;
-          diagnosticOpening = null;
-        }
-        throw error;
-      }
-    },
-    diagnosticsPublished(generation) {
-      const opening = diagnosticOpening;
-      const editor = activeEditor();
-      return (
-        !!opening &&
-        opening.generation === generation &&
-        opening.published &&
-        editor?.ctx.path === opening.path &&
-        editor.ctx.doc === opening.doc
-      );
-    },
     openProject: async (path) => void (await openProject(path)),
     runAction: (id, arg) => executeAction(id, arg),
     bindings: (id) => bindingsFor(id),
@@ -338,13 +295,11 @@ export function installPerfProbe(): () => void {
       });
       return { first: paths[0] ?? "", last: paths.at(-1) ?? "" };
     },
-    async openConsoleSession(mode) {
-      const { openSampleConsoleSession } = await import("@/features/run/store");
-      return openSampleConsoleSession(mode);
+    async openConsoleSession() {
+      return "";
     },
-    async streamConsoleOutput(options) {
-      const { startSampleConsoleOutput } = await import("@/features/run/store");
-      return startSampleConsoleOutput(options);
+    async streamConsoleOutput() {
+      return "";
     },
     editorText: (from = 0, to) => activeEditor()?.view.state.doc.sliceString(from, to) ?? null,
     insertAfter(after, text) {
@@ -361,15 +316,7 @@ export function installPerfProbe(): () => void {
     },
     completions: () => currentCompletions(requireView().state).map((c) => c.label),
     completionPending: () => completionStatus(requireView().state) === "pending",
-    diagnostics() {
-      const found: Array<{ line: number; severity: string; message: string }> = [];
-      const state = activeEditor()?.view.state;
-      if (!state) return found;
-      forEachDiagnostic(state, (d, from) =>
-        found.push({ line: state.doc.lineAt(from).number - 1, severity: d.severity, message: d.message }),
-      );
-      return found;
-    },
+    diagnostics: () => [],
     lineAtY(y) {
       const view = activeEditor()?.view;
       if (!view) return -1;
@@ -397,7 +344,6 @@ export function installPerfProbe(): () => void {
   const w = window as unknown as { __openideaPerf?: PerfProbe };
   w.__openideaPerf = probe;
   return () => {
-    stopDiagnostics?.();
     delete w.__openideaPerf;
   };
 }

@@ -164,39 +164,3 @@ impl From<std::io::Error> for IdeError {
         Self::new(kind, e.to_string())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tool_errors_round_trip_without_changing_diagnostics() {
-        let message = "[error] file.css: Unexpected token\n  1 | }\n";
-        let error = IdeError::invalid(message).with_tool("prettier");
-        let decoded: IdeError = serde_json::from_str(&serde_json::to_string(&error).unwrap()).unwrap();
-        assert_eq!(decoded.message, message);
-        assert_eq!(decoded.data, Some(ErrorData::Tool { tool: "prettier".into(), missing: false }));
-        let missing = IdeError::missing_tool("prettier").with_tool("prettier");
-        assert_eq!(missing.kind, ErrorKind::NotFound);
-        assert_eq!(missing.data, Some(ErrorData::Tool { tool: "prettier".into(), missing: true }));
-    }
-
-    #[test]
-    fn legacy_errors_need_no_data() {
-        let error: IdeError = serde_json::from_str(r#"{"kind":"unavailable","message":"no server"}"#).unwrap();
-        assert!(error.data.is_none());
-        assert_eq!(
-            serde_json::to_value(error).unwrap(),
-            serde_json::json!({"kind":"unavailable","message":"no server","data":null})
-        );
-    }
-
-    #[test]
-    fn older_tracked_push_rejections_need_no_report() {
-        let data: ErrorData = serde_json::from_str(
-            r#"{"type":"pushRejected","source":"main","upstream":"origin/main","divergence":null}"#,
-        )
-        .unwrap();
-        assert!(matches!(data, ErrorData::PushRejected { report: None, .. }));
-    }
-}

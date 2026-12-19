@@ -58,7 +58,6 @@ import { formatPushOutcomes, partialPushReport, type RepoPushOutcome } from "./p
 import {
   currentRepo,
   currentRepoRoot,
-  notifySvnProjectUpdated,
   refreshNow,
   repoName,
   useVcs,
@@ -81,10 +80,7 @@ export function updateRepos(target: UpdateTarget): Array<string | null> {
 export function showUpdateDialog(target: UpdateTarget = {}) {
   const { vcs } = workflowSettings();
   const repos = target.repo === undefined ? [] : updateRepos(target);
-  // Merge or rebase is Git's question: a Subversion working copy just updates.
-  const onlyOtherSystems = updateRepos(target).every((repo) => vcsKindOf(repo) !== "git");
-  if (onlyOtherSystems || !vcs.confirmation.showUpdateOptions)
-    return void updateProject(vcs.git.updateMethod === "rebase", repos);
+  if (!vcs.confirmation.showUpdateOptions) return void updateProject(vcs.git.updateMethod === "rebase", repos);
   openDialog((close) => <UpdateDialog repos={repos} onClose={close} />);
 }
 
@@ -93,14 +89,11 @@ async function updateProject(rebase: boolean, repos: Array<string | null>) {
   await saveAll();
   if (project !== useProject.getState().project) return;
   const branch = useVcs.getState().branch;
-  // Git repositories are planned (submodules, detached heads); a working copy of another
-  // system updates as it is (`svn update`).
   const roots = repos.length ? repos : allRepos();
-  const others = roots.filter((repo) => vcsKindOf(repo) !== "git");
   const git = roots.filter((repo) => vcsKindOf(repo) === "git");
   const plan = !git.length
     ? []
-    : await runOp(tx("Updating project"), () => call(commands.vcsProjectUpdatePlan(others.length ? git : repos)), {
+    : await runOp(tx("Updating project"), () => call(commands.vcsProjectUpdatePlan(repos)), {
         refresh: false,
       });
   if (!plan || project !== useProject.getState().project) return;
@@ -119,9 +112,6 @@ async function updateProject(rebase: boolean, repos: Array<string | null>) {
     ...others.map((repo): RemoteTarget<RemoteOp> => ({ repo, op: { op: "updateProjectBranch", rebase: false } })),
   );
   await runRemoteRound(targets, plan.length ? detail : undefined);
-  if (others.some((repo) => vcsKindOf(repo) === "subversion")) {
-    notifySvnProjectUpdated();
-  }
 }
 
 /** Reset to the Remote Branch: after confirming, drops local commits and takes the tracked branch. */

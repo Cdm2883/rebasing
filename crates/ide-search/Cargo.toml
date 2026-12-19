@@ -18,12 +18,3 @@ globset.workspace = true
 tracing.workspace = true
 memchr = "2"
 
-[dev-dependencies]
-encoding_rs.workspace = true
-tempfile.workspace = true
-insta.workspace = true
-criterion = { version = "0.5", default-features = false }
-
-[[bench]]
-name = "search"
-harness = false

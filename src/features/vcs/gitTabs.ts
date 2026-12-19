@@ -53,12 +53,6 @@ export interface GitTabsInput extends StashTabsInput {
   /** Modal commit interface: the Git window also shows the local changes, shelves and stashes. */
   modal: boolean;
   logTabs: readonly LogTab[];
-  /** The project has a Subversion working copy: its information has a tab, as in IDEA. */
-  workingCopies?: boolean;
-  /** Project contains at least one Subversion working copy (shows the Incoming tab). */
-  hasSvn?: boolean;
-  /** Update Info tabs of Subversion updates (their file trees), after the Git ones. */
-  svnUpdates?: readonly { id: string; time: string }[];
 }
 
 /** The tab title of an update's Update Info, as the Git ones are named. */
@@ -73,20 +67,13 @@ function updateInfoLabel(target: string): string {
 export function gitTabs(input: GitTabsInput): ContentTab[] {
   return [
     ...(input.modal ? [{ id: "changes", label: "Local Changes" }] : []),
-    ...(input.hasSvn ? [{ id: "incoming", label: "Incoming" }] : []),
     ...(input.modal ? stashTabs(input) : []),
     { id: "log", label: "Log" },
     ...input.logTabs
       .filter((t) => t.location !== "editor")
       .map((t) => ({ id: t.id, label: logTabLabel(t), closable: true })),
-    ...(input.hasSvn ? (input.svnUpdates ?? []) : []).map((u) => ({
-      id: u.id,
-      label: updateInfoLabel(u.time),
-      closable: true,
-    })),
     { id: "console", label: "Console" },
     ...(input.noGit ? [] : [{ id: "worktrees", label: "Worktrees" }]),
-    ...(input.workingCopies ? [{ id: "svnInfo", label: "Subversion Working Copies Information" }] : []),
   ];
 }
 

@@ -16,5 +16,4 @@ export * from "./contributions/fileDecorations";
 export * from "./contributions/settings";
 export * from "./contributions/menus";
 export * from "./contributions/vcs";
-export * from "./contributions/runDebug";
 export * from "./contributions/tasks";

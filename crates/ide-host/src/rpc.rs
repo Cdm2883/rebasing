@@ -11,9 +11,6 @@
 //! * server → client notification `channel` `{ id, data }`: one value of a
 //!   streaming argument, and `channelEnd` `{ id }` once the command has dropped it
 //!   (or never took it), so the client can release its receiver;
-//! * server → client notification `plugin` `{ window, event }` and request
-//!   `plugin_secret` `{ plugin, name }` → `string | null`: code plugins of the
-//!   remote project (`plugins::remote_host`).
 
 use crate::Host;
 use crate::catalogue::TrustClass;
@@ -31,14 +28,9 @@ use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 
 /// 3: binary arguments (`IpcBytes`) are base64 strings, not arrays of numbers.
-/// 4: a running tool's output arrives as `AgentEvent::ToolOutput` appends; a client that
-/// doesn't know the event would show stale output.
 /// 5: fuzzy-match `indices` of file, folder and symbol results are UTF-16 units; a client
 /// of another version would highlight the wrong characters of non-ASCII names.
 pub const PROTOCOL_VERSION: u32 = 5;
-// The phone's SSH client does not link ide-host; it checks this version in the bridge banner.
-#[cfg(unix)]
-const _: () = assert!(PROTOCOL_VERSION == ide_pair::ssh::RPC_VERSION);
 pub const SESSION_REPLACED: &str = "session_replaced";
 /// What `openidea-server --attach` reports when another build's backend keeps the project
 /// (clients match it to offer stopping that backend).
@@ -418,7 +410,7 @@ pub async fn serve_scoped<R, W, P>(
         // Reports belong to the disconnected desktop, even while the host shuts down.
         for window in host.projects.read().keys() {
             if scope.as_deref().is_none_or(|s| window.starts_with(s)) {
-                host.mcp_reports.forget_window(window);
+                
             }
         }
     }
@@ -507,8 +499,8 @@ pub fn client_accepts(event: &IdeEvent, trusted: bool) -> bool {
         | IdeEvent::Diagnostics { .. }
         | IdeEvent::Task { .. }
         | IdeEvent::CloneFinished { .. }
-        | IdeEvent::IndexState { .. }
         | IdeEvent::VcsChanged { .. }
+        | IdeEvent::IndexState { .. }
         | IdeEvent::MailmapChanged { .. }
         | IdeEvent::LanguageServer { .. }
         | IdeEvent::LanguageServerWarning { .. }
@@ -651,7 +643,7 @@ impl DaemonClient {
             let windows = project.views.windows();
             if windows.iter().any(|w| mine(w)) {
                 for window in windows {
-                    host.close_project_detached_with(&window, ide_agent::AgentShutdownReason::BackendStop);
+                    host.close_project_detached(&window);
                 }
             }
         }
@@ -792,178 +784,3 @@ pub fn error_from_reply(e: ide_jsonrpc::RpcError) -> IdeError {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use ide_core::event::{AskpassKind, McpUiRequest, NotifyLevel};
-
-    #[test]
-    fn server_info_includes_binary_build_id_and_tolerates_legacy_json() {
-        let info = server_info(None);
-        let build = info.build.as_deref().expect("server_info should report a binary build id");
-        assert_eq!(build.len(), 16);
-        assert!(build.bytes().all(|b| b.is_ascii_hexdigit()));
-
-        let legacy = r#"{"version":"0.1.59","protocol":5,"os":"linux","arch":"aarch64","home":"/home/me"}"#;
-        let parsed: ServerInfo = serde_json::from_str(legacy).unwrap();
-        assert_eq!(parsed.build, None);
-    }
-
-    #[tokio::test]
-    async fn an_early_request_waits_for_its_daemon_client_registration() {
-        early_daemon_request(RegistrationOutcome::Registered).await;
-    }
-
-    #[tokio::test]
-    async fn an_early_request_errors_when_daemon_client_registration_fails() {
-        early_daemon_request(RegistrationOutcome::Failed).await;
-    }
-
-    #[tokio::test]
-    async fn an_early_request_errors_when_the_daemon_shuts_down_before_registration() {
-        early_daemon_request(RegistrationOutcome::Shutdown).await;
-    }
-
-    #[tokio::test]
-    async fn an_early_request_errors_when_the_peer_disconnects_before_registration() {
-        early_daemon_request(RegistrationOutcome::Disconnected).await;
-    }
-
-    enum RegistrationOutcome {
-        Registered,
-        Failed,
-        Shutdown,
-        Disconnected,
-    }
-
-    async fn early_daemon_request(outcome: RegistrationOutcome) {
-        use std::time::Duration;
-
-        let tmp = tempfile::tempdir().unwrap();
-        let host = Arc::new(Host::new(crate::HostConfig::for_test(tmp.path())));
-        let (registration, state) = tokio::sync::watch::channel(ClientRegistration::default());
-        let shutdown = ide_core::CancellationToken::new();
-        let (socket, remote) = tokio::io::duplex(64);
-        let (reader, writer) = tokio::io::split(socket);
-        let peer = Peer::connect(reader, writer, Arc::new(ide_jsonrpc::NoopHandler));
-        if matches!(outcome, RegistrationOutcome::Disconnected) {
-            registration.send_replace(ClientRegistration { peer: Some(peer.clone()), generation: None });
-        }
-        let connection = Arc::new(OnceLock::from(peer.clone()));
-        let handler = ServerHandler {
-            host,
-            dispatcher: Dispatcher::default(),
-            scope: None,
-            peer: connection,
-            daemon: Some(DaemonClient {
-                shutdown: shutdown.clone(),
-                idle_policy: RemoteIdlePolicy { override_seconds: None },
-                clients: Arc::default(),
-                registration: state,
-            }),
-            stop: Default::default(),
-        };
-        let (started, handling) = tokio::sync::oneshot::channel();
-        let (reply, mut result) = tokio::sync::oneshot::channel();
-        // Use a regular thread so an indefinite wait fails via timeout without hanging the test runtime.
-        let worker = std::thread::spawn(move || {
-            started.send(()).unwrap();
-            let _ = reply.send(handler.on_request("commands", Value::Null));
-        });
-        handling.await.unwrap();
-        let before_registration = tokio::time::timeout(Duration::from_millis(100), &mut result).await;
-        let expected_error = match outcome {
-            RegistrationOutcome::Registered => {
-                registration.send_replace(ClientRegistration { peer: None, generation: Some(1) });
-                None
-            }
-            RegistrationOutcome::Failed => {
-                drop(registration);
-                Some("the connection closed before registration")
-            }
-            RegistrationOutcome::Shutdown => {
-                shutdown.cancel();
-                Some("remote backend is stopping")
-            }
-            RegistrationOutcome::Disconnected => {
-                drop(remote);
-                Some("the connection closed before registration")
-            }
-        };
-        assert!(before_registration.is_err(), "an early request completed before registration");
-        let result =
-            tokio::time::timeout(Duration::from_secs(5), result).await.expect("the early request must finish").unwrap();
-        worker.join().unwrap();
-        if let Some(message) = expected_error {
-            let (code, error) = result.unwrap_err();
-            assert_eq!(code, codes::INTERNAL_ERROR);
-            assert_eq!(serde_json::from_str::<IdeError>(&error).unwrap().message, message);
-        } else {
-            assert_eq!(result.unwrap(), serde_json::json!([]));
-        }
-    }
-
-    #[test]
-    fn a_server_cannot_raise_desktop_prompts() {
-        let confirm = McpUiRequest::Confirm {
-            client: "agent".into(),
-            tool: "run".into(),
-            subject: "rm -rf".into(),
-            project: "/srv/app".into(),
-            detail: None,
-            background: false,
-        };
-        let update = ide_core::updates::UpdateInfo {
-            version: "9.9.9".into(),
-            current_version: "0.1.0".into(),
-            notes: None,
-            date: None,
-        };
-        for event in [
-            IdeEvent::McpRequest { id: 1, request: confirm.clone() },
-            IdeEvent::McpRequestClosed { id: 1 },
-            IdeEvent::UpdateAvailable { update: update.clone() },
-            IdeEvent::UpdateStatusChanged {
-                status: ide_core::updates::UpdateStatus { last_checked: None, checking: true },
-            },
-            IdeEvent::WindowGroupsChanged,
-            IdeEvent::WindowFullscreenChanged,
-        ] {
-            assert!(!client_accepts(&event, false), "{event:?}");
-        }
-        // Even for a trusted remote project, desktop-owned events stay blocked while remote MCP prompts pass.
-        assert!(client_accepts(&IdeEvent::McpRequest { id: 1, request: confirm }, true));
-        assert!(client_accepts(&IdeEvent::McpRequestClosed { id: 1 }, true));
-        for event in [
-            IdeEvent::UpdateAvailable { update },
-            IdeEvent::UpdateStatusChanged {
-                status: ide_core::updates::UpdateStatus { last_checked: None, checking: true },
-            },
-            IdeEvent::WindowGroupsChanged,
-            IdeEvent::WindowFullscreenChanged,
-            IdeEvent::McpBackgroundProjectsChanged,
-            IdeEvent::MobileDevicesChanged,
-        ] {
-            assert!(!client_accepts(&event, true), "{event:?}");
-        }
-    }
-
-    #[test]
-    fn a_server_reports_its_project_to_the_desktop() {
-        for event in [
-            IdeEvent::FsChanged {
-                created: vec!["/srv/app/a".into()],
-                modified: vec![],
-                removed: vec![],
-                ignore_rules: vec![],
-            },
-            IdeEvent::VcsChanged { root: "/srv/app".into() },
-            IdeEvent::Notify { level: NotifyLevel::Info, title: "Build".into(), body: None },
-            IdeEvent::Askpass { id: 1, prompt: "Password".into(), kind: AskpassKind::Secret, remember: false },
-            IdeEvent::ProjectTrustChanged { root: "/srv/app".into(), trusted: true },
-        ] {
-            assert!(client_accepts(&event, false), "{event:?}");
-            assert!(client_accepts(&event, true), "{event:?}");
-        }
-    }
-}

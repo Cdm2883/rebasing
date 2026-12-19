@@ -4,7 +4,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "OpenIDEA",
+        "title": "Rebasing",
         "width": 1440,
         "height": 900,
         "minWidth": 400,
@@ -17,8 +17,12 @@
   },
   "bundle": {
     "linux": {
-      "deb": { "desktopTemplate": "linux/openidea.desktop.hbs" },
-      "rpm": { "desktopTemplate": "linux/openidea.desktop.hbs" }
+      "deb": {
+        "desktopTemplate": "linux/openidea.desktop.hbs"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/openidea.desktop.hbs"
+      }
     }
   }
 }

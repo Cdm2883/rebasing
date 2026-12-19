@@ -137,17 +137,7 @@ fn commit_time_ms(repo: &gix::Repository, id: gix::ObjectId) -> f64 {
     repo.find_commit(id).ok().and_then(|c| c.time().ok()).map(|t| t.seconds as f64 * 1000.0).unwrap_or(0.0)
 }
 
-#[cfg(test)]
-thread_local!(static BRANCH_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
-
-#[cfg(test)]
-pub(crate) fn branch_scans() -> usize {
-    BRANCH_SCANS.get()
-}
-
 pub(crate) fn branches(repo: &gix::Repository) -> IdeResult<Vec<Branch>> {
-    #[cfg(test)]
-    BRANCH_SCANS.set(BRANCH_SCANS.get() + 1);
     let head_name = repo.head_name().map_err(gx)?;
     let platform = repo.references().map_err(gx)?;
     let remotes = repo.remote_names();

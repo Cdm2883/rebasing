@@ -46,22 +46,7 @@ import { cornerInset } from "@/editor/core/cm/cornerInset";
 export { iconAreaSource, mapLineStart, type IconAreaSource } from "@/editor/core/cm/iconArea";
 export { lineNumberOption, setLineNumberOptions, type LineNumberOptions } from "@/editor/core/cm/lineNumberOptions";
 export { gutterIconsOn } from "@/editor/core/cm/localAppearance";
-export {
-  invalidateNavigationProviders,
-  navigationEpoch,
-  onNavigationProvidersChanged,
-  registerNavigationProvider,
-  type NavigationMatch,
-} from "@/editor/navigationProviders";
-export { registerRelatedProvider, type RelatedContext, type RelatedItem } from "@/editor/relatedProviders";
-export {
-  contributedUsages,
-  registerRenameProvider,
-  registerUsageProvider,
-  type ContributedRename,
-  type UsageQuery,
-} from "@/editor/refactorProviders";
-export { offsetsToRange, offsetToPos, posToOffset, rangeToOffsets, textEditsToChanges } from "@/editor/lsp/positions";
+export { offsetsToRange, offsetToPos, posToOffset, rangeToOffsets, textEditsToChanges } from "@/editor/positions";
 
 /** Documents above this size (UTF-16 units) skip per-line decorations. */
 export const HEAVY_LIMIT = 8_000_000;

@@ -25,7 +25,6 @@ import { Button, ProgressBar, T } from "@/ui";
 import logo from "@/assets/openidea-logo.svg";
 import { useDistractionFree } from "./distractionFree";
 import { useFormFactor } from "@/platform/formFactor";
-import { MobileShell } from "./mobile/MobileShell";
 import { EditorArea } from "./EditorArea";
 import { OverlayHost } from "./OverlayHost";
 import { subscribeTabColors, tabColorOverride, tabColorVars, tabColorsVersion } from "./tabColors";
@@ -135,7 +134,6 @@ export function Workbench() {
   const mainToolbar = useAppearanceFlag("showMainToolbar");
   const statusBar = useAppearanceFlag("showStatusBar");
   const navBarPosition = useNavigationBarPosition();
-  const phone = useFormFactor((s) => s.formFactor === "phone");
   const frame = project ? styles.framed : lightEdit || standaloneTitle ? styles.lightEditFrame : undefined;
   const tintName = openingPath ? openingDisplayName(openingPath) : project?.name;
   const tintRoot = openingPath ?? (remoteTarget && root ? remoteLocation(remoteTarget, root) : root);
@@ -147,9 +145,7 @@ export function Workbench() {
       style={tintName ? tabColorVars(tintName, tintRoot ? tabColorOverride(tintRoot) : null) : undefined}
     >
       <div className={styles.content} inert={openingPath !== null} aria-hidden={openingPath ? true : undefined}>
-        {project && phone ? (
-          <MobileShell />
-        ) : project ? (
+        {project ? (
           <>
             <TitleBar compact={distractionFree || !mainToolbar} />
             {!distractionFree && navBarPosition === "top" && <Breadcrumbs className={styles.navigationBar} />}
@@ -167,7 +163,7 @@ export function Workbench() {
         )}
       </div>
       {openingPath && <ProjectOpening path={openingPath} />}
-      <OverlayHost showBalloons={!(project && phone)} />
+      <OverlayHost showBalloons />
       <WindowResizeHandles />
     </div>
   );

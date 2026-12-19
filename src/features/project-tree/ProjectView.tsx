@@ -21,9 +21,9 @@ import {
 import { createPortal } from "react-dom";
 import clsx from "clsx";
 import type { FileEntry } from "@/bindings";
-import { isLibraryPath, markLibraryFile, revealRange, useEditorRegistry } from "@/editor/api";
+import { isLibraryPath, revealRange, useEditorRegistry } from "@/editor/api";
 import { useDocMeta } from "@/editor/core/model/document";
-import { closeFilePreview, openPopup } from "@/editor/lsp/popupStore";
+import { closeFilePreview, openPopup } from "@/editor/popups/popupStore";
 import { executeAction, getAction, isActionEnabled } from "@/platform/actions";
 import { formatDateTime } from "@/platform/dateFormat";
 import { tx, useTxTemplate } from "@/platform/i18n";
@@ -79,16 +79,11 @@ import { contextMenuItems, newMenuItems, prepareNewMenu, projectViewMenuGroupCon
 import { openNewPopup } from "./newPopupModel";
 import {
   applyOutline,
-  findNestedSymbol,
-  findOuterSymbol,
   isNestedClassEntry,
   nestedClasses,
   nestedClassTree,
   type NestedClass,
 } from "./classNesting";
-import { lspRequest, withDocument } from "@/features/code-insight/ipc";
-import { isVirtualUri } from "@/platform/virtualDocs";
-import { isClassFile } from "@/platform/classFiles";
 import { classKindIcon, presentationBadge, presentationIcon, useJvmPresentation } from "@/ui/filePresentation";
 import { useClassKind } from "@/ui/classKinds";
 import {
@@ -115,7 +110,6 @@ import {
   visibleInfo,
   type ProjectNode,
 } from "./model";
-import { jdkSourceCoordinates, resolveJdkSource } from "./jdkSource";
 import {
   cancelEditing,
   checkEditingName,
@@ -162,7 +156,6 @@ import {
   type Editing,
 } from "./store";
 import { ancestorsInTree } from "./projectViewProjection";
-import { UnityNotice } from "./UnityNotice";
 import styles from "./ProjectView.module.css";
 import { webResourceRoots } from "@/platform/projectFacets";
 
@@ -173,82 +166,21 @@ function onClipboard(e: ReactClipboardEvent<HTMLDivElement>, action: string) {
   void executeAction(action);
 }
 
-/**
- * Jumps a nested library class row to its declaration: resolve the outer class
- * to the source the server actually holds (a real file or a `jdt://` document),
- * find the nested type by name in that document's outline, and reveal it there.
- * Falls back to opening the inner class file when either step is unavailable.
- */
+/** Jumps a nested class row to its declaration in the source file. */
 export async function revealNestedClass(
   node: ProjectNode,
   options: { preview?: boolean; focus?: boolean } = {},
 ): Promise<void> {
-  if (node.classChild && node.classOuterPath && node.member) {
-    try {
-      const target = await call(commands.lspResolveClassFile(node.classOuterPath));
-      const outline = await withDocument(target, (doc) => lspRequest(() => commands.docOutline(doc)));
-      const symbol = findNestedSymbol(outline, node.classChain ?? [node.member.name]);
-      if (symbol) {
-        // A resolved source can be a real file on disk; keep it read-only like its class.
-        if (isLibraryPath(node.classOuterPath) && !isVirtualUri(target)) markLibraryFile(target);
-        await revealRange(target, { start: symbol.selection_range.start }, options);
-        return;
-      }
-    } catch {
-      // No resolved source / outline: fall through to the class file below.
-    }
-  }
   if (node.member) await revealRange(node.path, { start: node.member.selection_range.start }, options);
   else await openFile(node.path, options);
 }
 
-/**
- * Opens a project-tree row. A library class (including the outer file of a
- * nested row) lands on its own declaration: without an explicit selection the
- * editor keeps the caret from a previously opened nested row in the same tab.
- */
+/** Opens a project-tree row at its declaration. */
 export async function openClassRow(
   node: ProjectNode,
   options: { preview?: boolean; focus?: boolean } = {},
 ): Promise<void> {
   if (node.classChild) return revealNestedClass(node, options);
-  if (!node.member && isClassFile(node.path) && (node.readOnly || isReadOnlyPath(node.key))) {
-    try {
-      const target = await call(commands.lspResolveClassFile(node.path));
-      const outline = await withDocument(target, (doc) => lspRequest(() => commands.docOutline(doc)));
-      const symbol = findOuterSymbol(outline, nameOf(node.path).replace(/\.class$/i, ""));
-      if (isLibraryPath(node.path) && !isVirtualUri(target)) markLibraryFile(target);
-      await revealRange(target, { start: symbol?.selection_range.start ?? { line: 0, col: 0 } }, options);
-      return;
-    } catch {
-      // Resolution may be unavailable; still reset the caret below.
-    }
-    await revealRange(node.path, { start: { line: 0, col: 0 } }, options);
-    return;
-  }
-  // A JDK source row is a `src.zip!` virtual path with no language server attached. Resolve it
-  // to the document the Java server indexes so Go to Definition works across the whole JDK.
-  // First reuse the class-file resolution that already makes Maven library classes navigable:
-  // java-analyzer indexes JDK src.zip sources and answers `classFile` with a materialized
-  // source document. jdtls may reject a `.java` entry, so fall back to workspace symbols.
-  if (!node.member && jdkSourceCoordinates(node.path)) {
-    try {
-      const target = await call(commands.lspResolveClassFile(node.path));
-      const outline = await withDocument(target, (doc) => lspRequest(() => commands.docOutline(doc)));
-      const symbol = findOuterSymbol(outline, jdkSourceCoordinates(node.path)!.simple);
-      if (!isVirtualUri(target)) markLibraryFile(target);
-      await revealRange(target, { start: symbol?.selection_range.start ?? { line: 0, col: 0 } }, options);
-      return;
-    } catch {
-      // No class-file resolution (e.g. jdtls on a `.java` entry, or no server): try symbols.
-    }
-    const target = await resolveJdkSource(node.path);
-    if (target && target.path !== node.path) {
-      if (!isVirtualUri(target.path)) markLibraryFile(target.path);
-      await revealRange(target.path, { start: { line: target.line, col: target.col } }, options);
-      return;
-    }
-  }
   if (node.member) await revealRange(node.path, { start: node.member.selection_range.start }, options);
   else await openFile(node.path, options);
 }
@@ -1621,9 +1553,7 @@ export function ProjectView() {
       onCut={(e) => onClipboard(e, "project.cut")}
       onPaste={(e) => onClipboard(e, "project.paste")}
     >
-      {mode === "unity" && unity && unityLocation && (
-        <UnityNotice key={unityLocation} location={unityLocation} unity={unity} onDone={focusTree} />
-      )}
+
       {!model.roots.length && (
         <div className={styles.empty}>
           {txTemplate(`Nothing to show in ${VIEW_MODES.find(([id]) => id === mode)?.[1] ?? "this view"}`)}

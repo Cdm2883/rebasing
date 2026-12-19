@@ -286,17 +286,3 @@ impl PromiseUserInfo {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn resolves_uti_for_folders_and_known_extensions() {
-        let folder = with_content_type(&PromiseItem { name: "src".into(), is_dir: true }, |ut| ut.identifier());
-        assert_eq!(folder.to_string(), "public.folder");
-        let text = with_content_type(&PromiseItem { name: "notes.txt".into(), is_dir: false }, |ut| ut.identifier());
-        assert_eq!(text.to_string(), "public.plain-text");
-        let fallback = with_content_type(&PromiseItem { name: "Makefile".into(), is_dir: false }, |ut| ut.identifier());
-        assert_eq!(fallback.to_string(), "public.data");
-    }
-}

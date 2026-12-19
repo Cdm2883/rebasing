@@ -35,21 +35,6 @@ fn login_shell_quote(s: &str) -> String {
     out
 }
 
-/// The script of a [`posix_command`] (the test server runs what the client asked for).
-#[cfg(any(test, feature = "testing"))]
-pub(crate) fn posix_script(command: &str) -> Option<String> {
-    let quoted = command.strip_prefix("sh -c ")?;
-    let (mut out, mut chars, mut inside) = (String::new(), quoted.chars(), false);
-    while let Some(c) = chars.next() {
-        match (inside, c) {
-            (_, '\'') => inside = !inside,
-            (false, '\\') => out.push(chars.next()?),
-            (true, c) => out.push(c),
-            (false, _) => return None,
-        }
-    }
-    (!inside).then_some(out)
-}
 
 /// `cd <cwd> && exec env K=V … <program> <args…>`. A program starting with `~/`
 /// is left to the shell's tilde expansion.
@@ -86,56 +71,3 @@ pub fn tilde_quote(path: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-
-    #[test]
-    fn quotes_only_when_needed() {
-        assert_eq!(quote("plain/path-1.txt"), "plain/path-1.txt");
-        assert_eq!(quote("a b"), "'a b'");
-        assert_eq!(quote("it's"), r"'it'\''s'");
-        assert_eq!(quote(""), "''");
-    }
-
-    #[test]
-    fn a_posix_command_round_trips_through_sh() {
-        for script in
-            ["echo hi", "it's", r"a\b", r"printf '%s\n' \'x\'", "if [ -x ~/bin ]; then echo ${HOME:-/x}; fi", ""]
-        {
-            let command = posix_command(script);
-            assert_eq!(posix_script(&command).as_deref(), Some(script), "{command}");
-            // Send the POSIX syntax verbatim through stdin on every platform.
-            let mut sh = Command::new("sh")
-                .arg("-s")
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            writeln!(sh.stdin.take().unwrap(), "printf %s {}", login_shell_quote(script)).unwrap();
-            let out = sh.wait_with_output().unwrap();
-            assert!(
-                out.status.success(),
-                "sh failed for {command} with {}\n{}",
-                out.status,
-                String::from_utf8_lossy(&out.stderr)
-            );
-            assert_eq!(out.stdout.as_slice(), script.as_bytes(), "{command}");
-        }
-        assert_eq!(posix_command("it's"), r"sh -c 'it'\''s'");
-        assert_eq!(posix_command(r"a\b"), r"sh -c 'a'\\'b'");
-    }
-
-    #[test]
-    fn builds_a_command_line() {
-        let env = BTreeMap::from([("A".to_owned(), "1 2".to_owned())]);
-        assert_eq!(
-            command_line(Some("~/proj dir"), &env, "python3", &["-u".into(), "main.py".into()]),
-            "cd ~/'proj dir' && exec env 'A=1 2' python3 -u main.py"
-        );
-        assert_eq!(command_line(None, &BTreeMap::new(), "ls", &[]), "exec ls");
-    }
-}

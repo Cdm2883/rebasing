@@ -13,8 +13,6 @@ pub mod session;
 pub mod sftp;
 pub mod shell;
 pub mod target;
-#[cfg(feature = "testing")]
-pub mod testing;
 pub mod tunnel;
 
 pub use filesystem::{FsConnection, RemoteFs};

@@ -205,9 +205,7 @@ export function currentPlan(): PlannedCommit {
     exclude: concludesMerge ? [] : plan.exclude,
     // A root of another system commits only the files checked in it: with none, it is no target
     // (Subversion has no staging area or Amend to commit without files).
-    repositories: repositories.filter(
-      (repo) => vcsKindOf(repo) === "git" || plan.included.some((f) => rootOf(f.path, roots) === repo),
-    ),
+    repositories,
     stagedRepositorySelection: scope !== null,
     concludesMerge,
   };
@@ -336,12 +334,7 @@ async function pendingChanges(): Promise<CommitChanges | null> {
   const patches = (
     await Promise.all(
       selection.repositories.map(({ root, options }) =>
-        vcsKindOf(root || null) === "git"
-          ? call(commands.vcsPendingPatch(root, options))
-          : // Another system has no index: its patch is each chosen file's working-copy diff.
-            Promise.all(
-              (options.stage ?? []).map((path) => call(commands.vcsDiffText(path, false)).catch(() => "")),
-            ).then((diffs) => diffs.join("")),
+        call(commands.vcsPendingPatch(root, options)).catch(() => []),
       ),
     )
   ).filter((patch) => patch.trim());

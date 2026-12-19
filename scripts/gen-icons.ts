@@ -53,7 +53,6 @@ function writeBrandAssets() {
   copyFileSync(join(source, "openidea.svg"), join(source, "openidea-small.svg"));
   const favicon = svg(64, 64, "0 0 128 128", mark(-3, 134));
   writeFileSync(join(source, "openidea-mark.svg"), favicon);
-  writeFileSync(join(root, "docs/favicon.svg"), favicon);
 
   const letters = readFileSync(join(source, "lettering.svg"), "utf8").trim();
   for (const [theme, suffix, fill, secondary] of [
@@ -67,7 +66,6 @@ function writeBrandAssets() {
       `${mark(12, 104)}\n<g fill="${fill}" color="${secondary}">${letters}</g>`,
     );
     writeFileSync(join(source, `openidea-wordmark${suffix}.svg`), wordmark);
-    writeFileSync(join(root, `docs/logo/${theme}.svg`), wordmark);
   }
 }
 

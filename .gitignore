@@ -10,8 +10,6 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
-# Plugin components are checked in (plugins/build.sh --check keeps them current).
-!crates/ide-plugin/tests/fixtures/*/dist
 *.local
 
 # Editor directories and files
@@ -30,17 +28,5 @@ target/
 # Tauri generated schemas
 /src-tauri/gen/schemas
 *.tsbuildinfo
-test-results/
-playwright-report/
 
-# Local AI agent files. Shared skills live in .agents/skills; .claude/skills links to them.
-CLAUDE.local.md
-.claude/*
-!.claude/skills/
-.claude/skills/*
-!.claude/skills/pr
-!.claude/skills/verify
 
-# Local reference screenshots
-pycharm-screenshots/
-dist-phone

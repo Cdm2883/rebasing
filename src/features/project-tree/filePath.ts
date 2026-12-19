@@ -1,5 +1,5 @@
 /** Navigate › File Path (⌥⌘F12): the file and its folders, each revealed in the OS file manager. */
-import { openPopup } from "@/editor/lsp/popupStore";
+import { openPopup } from "@/editor/popups/popupStore";
 import { canRevealInFileManager, fileManagerName, revealInFileManager } from "@/platform/fileManager";
 import { notifications } from "@/workbench/contributions";
 import { tx, txPart } from "@/platform/i18n";

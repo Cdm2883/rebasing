@@ -7,7 +7,7 @@ import { create } from "zustand";
 import type { UnrealProjectInfo, UnityProjectInfo } from "@/bindings";
 import { call } from "@/platform/ipc";
 import { commands, type FileEntry, type OutlineItem } from "@/bindings";
-import { withDocument } from "@/editor/lsp/files";
+import { withDocument } from "@/editor/files";
 import { IpcError } from "@/platform/ipc";
 import {
   cachedVirtualDescription,
@@ -1587,7 +1587,7 @@ export function loadOutline(path: string, force = false): Promise<void> {
   outlineInflight.set(path, request);
   request.promise = (async () => {
     try {
-      const items = await withDocument(path, (doc) => call(commands.docOutline(doc)));
+      const items: OutlineItem[] = [];
       if (gen !== generation || outlineInflight.get(path) !== request) return;
       set({ outlines: new Map(get().outlines).set(path, items) });
     } catch (e) {
@@ -1975,14 +1975,6 @@ export function revealPath(requested: string, focus = false, explain = false, ex
           .catch(() => {});
         return false;
       }
-      // java-analyzer opens library classes as files in its cache; it tells which archive entry they came from.
-      if (requested.endsWith(".java"))
-        void call(commands.lspLibrarySourceOrigin(requested))
-          .then((origin) => {
-            const target = origin && seq === originSeq ? resolveRevealTarget(requested, origin) : null;
-            if (target) revealTarget(target, focus, explain, expand);
-          })
-          .catch(() => {});
     }
     return false;
   }

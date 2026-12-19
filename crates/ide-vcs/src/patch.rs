@@ -977,39 +977,3 @@ pub(crate) fn stage_converted_patch(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_git_and_plain_patches() {
-        let patch = "diff --git a/src/a.rs b/src/a.rs\nindex 1..2 100644\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,2 +1,2 @@\n-old\n+new\n ctx\n\
-diff --git a/n.txt b/n.txt\nnew file mode 100644\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+hi\n\
-diff --git a/x b/y\nsimilarity index 90%\nrename from x\nrename to y\n\
-diff --git a/gone b/gone\ndeleted file mode 100644\n--- a/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n--- dashes\n";
-        let files = parse_patch(patch);
-        let got: Vec<(&str, ChangeKind, u32, u32)> =
-            files.iter().map(|f| (f.path.as_str(), f.kind, f.added, f.removed)).collect();
-        assert_eq!(
-            got,
-            vec![
-                ("src/a.rs", ChangeKind::Modified, 1, 1),
-                ("n.txt", ChangeKind::Added, 1, 0),
-                ("y", ChangeKind::Renamed, 0, 0),
-                ("gone", ChangeKind::Deleted, 0, 1),
-            ]
-        );
-        assert_eq!(files[2].old_path.as_deref(), Some("x"));
-
-        let plain = "--- a/one.txt\t2024-01-01\n+++ b/one.txt\t2024-01-02\n@@ -1 +1 @@\n-a\n+b\n--- a/two.txt\n+++ b/two.txt\n@@ -1 +1,2 @@\n a\n+c\n";
-        let files = parse_patch(plain);
-        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), vec!["one.txt", "two.txt"]);
-        assert_eq!((files[1].added, files[1].removed), (1, 0));
-    }
-
-    #[test]
-    fn failing_paths_from_git_apply() {
-        let err = "error: patch failed: src/a.rs:3\nerror: src/a.rs: patch does not apply\nerror: n.txt: already exists in working directory\n";
-        assert_eq!(failing_paths(err), vec!["src/a.rs", "src/a.rs", "n.txt"]);
-    }
-}

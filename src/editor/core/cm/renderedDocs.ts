@@ -58,7 +58,7 @@ import { syntaxTree } from "@codemirror/language";
 import { gutterIconMarkup } from "@/ui/icons";
 import { iconAreaSource } from "./iconArea";
 import { tx, useI18n } from "@/platform/i18n";
-import { loadMarkdown, markupToHtml, openDocLink } from "@/editor/lsp/markdown";
+import { loadMarkdown, markupToHtml, openDocLink } from "@/editor/markdown";
 import { hasContent, renderDoc, type DocComment, type DocStyle, type RenderedDoc } from "./docRender";
 import { LINE_INSET } from "./lineInset";
 import { SPACE, spaceWidth } from "./spaceWidth";

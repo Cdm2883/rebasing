@@ -7,9 +7,3 @@ line-comment = "//"
 block-comment = ["/*", "*/"]
 indent = { tab-size = 4, insert-spaces = true }
 ui-mode = "Groovy"
-
-[[language-servers]]
-name = "groovy-language-server"
-command = "groovy-language-server"
-root-markers = ["build.gradle", "settings.gradle", "pom.xml"]
-install-hint = "Build https://github.com/GroovyLanguageServer/groovy-language-server and put it on PATH as groovy-language-server"

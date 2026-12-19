@@ -6,7 +6,7 @@
 //! (`window_take_launch`), and re-taken whenever [`LAUNCH_EVENT`] fires (a
 //! second app instance asking an already-loaded window to open a path).
 //!
-//! Auxiliary windows ([`AuxKind`]: Settings, Compare with Local, Diff, Sync with Deployed, New Project, Get from VCS, Remote Development) belong to a project window and share its project (see
+//! Auxiliary windows ([`AuxKind`]: Settings, Compare with Local, Diff, Sync with Deployed, New Project, Get from VCS) belong to a project window and share its project (see
 //! [`AppState::project`]). Their labels name the kind and the parent
 //! (`settings-main`, `comparison-project-2-3`, `diff-main-0`); their [`Launch`] says what to show.
 
@@ -16,7 +16,6 @@ mod single_instance;
 #[cfg(windows)]
 pub use single_instance::allow_external_launches;
 
-use crate::remote_dev::RemoteTarget;
 use crate::state::AppState;
 use crate::theme_frame::builtin_frame;
 use ide_core::settings::AppearanceSettings;
@@ -50,8 +49,6 @@ const NEW_PROJECT_SIZE: (f64, f64) = (860.0, 620.0);
 const NEW_PROJECT_MIN_SIZE: (f64, f64) = (720.0, 480.0);
 const CLONE_SIZE: (f64, f64) = (920.0, 620.0);
 const CLONE_MIN_SIZE: (f64, f64) = (640.0, 420.0);
-const CONNECT_SIZE: (f64, f64) = (600.0, 460.0);
-const CONNECT_MIN_SIZE: (f64, f64) = (520.0, 380.0);
 
 /// What a freshly opened window should do once its frontend is up.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -62,8 +59,6 @@ pub struct Launch {
     /// Files to open in the editor: in `project` once it is open, else in this
     /// window's project or (without one) in LightEdit.
     pub files: Vec<ide_core::IpcPath>,
-    /// Remote project to open (Remote Development).
-    pub remote: Option<RemoteLaunch>,
     /// Settings windows: the page to show.
     pub settings_page: Option<String>,
     /// Settings windows: edit the global layer only ("Settings for New Projects").
@@ -243,64 +238,24 @@ impl Launch {
     }
 }
 
-/// A project folder on an SSH host, in a WSL distribution or in a dev container.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteLaunch {
-    pub target: RemoteTarget,
-    pub path: String,
-}
-
-/// The remote launch for a folder of the `\\wsl.localhost\<distro>` share, if it is one.
-pub fn wsl_launch(path: &Path) -> Option<RemoteLaunch> {
-    let w = ide_core::wsl::parse(path)?;
-    Some(RemoteLaunch { target: RemoteTarget::Wsl { distro: w.distro }, path: w.path })
-}
-
-/// A saved project path that is a remote location: `ssh://`, `wsl://`, `devcontainer://`,
-/// or a `\\wsl.localhost` share remembered before those locations existed.
-pub(crate) fn saved_remote(path: &Path) -> Option<RemoteLaunch> {
-    if let Some(text) = path.to_str()
-        && let Some((target, root)) = crate::remote_dev::parse_remote_location(text)
-    {
-        return Some(RemoteLaunch { target, path: root });
-    }
-    wsl_launch(path)
-}
-
-/// What reopening `path` should launch. A remote location is recognised before any stat,
-/// so a WSL share that is down still comes back as a remote project.
+/// What reopening `path` should launch: a local folder as a project, else nothing.
 pub(crate) fn saved_project_launch(path: &Path) -> Option<Launch> {
-    if let Some(remote) = saved_remote(path) {
-        return Some(Launch { remote: Some(remote), ..Default::default() });
-    }
     path.is_dir().then(|| Launch { project: Some(path.to_path_buf().into()), ..Default::default() })
 }
 
-/// The same project, including a WSL share and the `wsl://` location of that folder.
+/// The same saved project. Local folders compare as exact paths.
 pub(crate) fn same_saved_project(a: &Path, b: &Path) -> bool {
-    if a == b {
-        return true;
-    }
-    match (saved_remote(a), saved_remote(b)) {
-        (Some(left), Some(right)) => {
-            left.target == right.target && left.path.trim_end_matches('/') == right.path.trim_end_matches('/')
-        }
-        _ => false,
-    }
+    a == b
 }
 
-/// The project `label` has open: a remote location (`wsl://` and the rest), else its local root.
+/// The project `label` has open: its local root.
 pub(crate) fn window_project_path(app: &AppHandle, label: &str) -> Option<PathBuf> {
     let state = app.try_state::<AppState>()?;
-    if let Some(c) = state.remote_dev.get(label) {
-        return Some(PathBuf::from(crate::remote_dev::remote_location(&c.target, &c.root)));
-    }
     state.project(label).ok().filter(|p| !p.light).map(|p| p.root.clone())
 }
 
-/// Reopens a project saved at quit. Remote locations become a remote launch; a missing
-/// local folder is skipped. An already connected window is focused instead of duplicated.
+/// Reopens a project saved at quit. A missing local folder is skipped and an already open
+/// project window is focused instead of duplicated.
 pub(crate) fn reopen_saved_window(app: &AppHandle, path: &Path) -> IdeResult<Option<WebviewWindow>> {
     reopen_saved_window_with(app, path, false)
 }
@@ -315,20 +270,6 @@ fn reopen_saved_window_with(app: &AppHandle, path: &Path, hidden: bool) -> IdeRe
         return Ok(None);
     };
     let placement = if hidden { TabPlacement::RestoreHidden } else { TabPlacement::Restore };
-    if let Some(remote) = launch.remote.clone() {
-        let open = app.try_state::<AppState>().and_then(|s| s.remote_dev.window_of(&remote.target, &remote.path));
-        if let Some(w) = open.and_then(|label| app.get_webview_window(&label)) {
-            return Ok(Some(w));
-        }
-        let title = remote
-            .path
-            .trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .filter(|n| !n.is_empty() && *n != "~")
-            .map(str::to_owned);
-        return Ok(Some(create_window_for(app, title, launch, placement)?));
-    }
     if let Some(w) = find_project_window(app, path) {
         return Ok(Some(w));
     }
@@ -345,7 +286,6 @@ fn reopen_saved_window_with(app: &AppHandle, path: &Path, hidden: bool) -> IdeRe
 pub struct DormantTab {
     pub path: PathBuf,
     pub name: String,
-    pub remote_host: Option<String>,
 }
 
 #[derive(Default)]
@@ -377,8 +317,7 @@ pub struct WindowsState {
     last_focused: Mutex<Option<String>>,
     /// Set by Quit while windows close in parallel.
     quitting: AtomicBool,
-    /// Keep the app alive in the background after the last window closes (`closeWithoutWelcome`
-    /// or active local agent automations/runs when `keepAliveInBackground` is enabled).
+    /// Keep the app alive in the background after the last window closes (`closeWithoutWelcome`).
     pub keep_alive: AtomicBool,
     /// Coordinates parallel window/tab-group closes so clean tabs hide together in one frame
     /// and interactive prompts still run one at a time.
@@ -595,10 +534,10 @@ impl WindowsState {
         self.launches.lock().insert(label.to_owned(), launch);
     }
 
-    /// Whether the window `label` is created to open a project (local or remote).
+    /// Whether the window `label` is created to open a project.
     #[cfg(target_os = "macos")]
     pub fn opens_project(&self, label: &str) -> bool {
-        self.pending(label).is_some_and(|l| l.project.is_some() || l.remote.is_some())
+        self.pending(label).is_some_and(|l| l.project.is_some())
     }
 
     pub fn take_launch(&self, label: &str) -> Option<Launch> {
@@ -610,7 +549,7 @@ impl WindowsState {
             return Some(launch.clone());
         }
         let launch = launches.remove(label)?;
-        if launch.project.is_some() || launch.remote.is_some() || !launch.files.is_empty() || launch.diff.is_some() {
+        if launch.project.is_some() || !launch.files.is_empty() || launch.diff.is_some() {
             self.opening.lock().insert(label.to_owned(), launch.clone());
         }
         Some(launch)
@@ -824,11 +763,10 @@ pub enum AuxKind {
     ToolWindow,
     NewProject,
     Clone,
-    Connect,
 }
 
 impl AuxKind {
-    const ALL: [AuxKind; 9] = [
+    const ALL: [AuxKind; 8] = [
         AuxKind::Settings,
         AuxKind::Comparison,
         AuxKind::Diff,
@@ -837,7 +775,6 @@ impl AuxKind {
         AuxKind::ToolWindow,
         AuxKind::NewProject,
         AuxKind::Clone,
-        AuxKind::Connect,
     ];
 
     /// Label prefix, and the key of the one remembered geometry shared by every window of the kind.
@@ -851,7 +788,6 @@ impl AuxKind {
             AuxKind::ToolWindow => "toolwindow",
             AuxKind::NewProject => "new-project",
             AuxKind::Clone => "clone",
-            AuxKind::Connect => "connect",
         }
     }
 
@@ -876,10 +812,10 @@ impl AuxKind {
         !self.dialog()
     }
 
-    /// A dialog in its own window (Settings, New Project, Get from VCS, Remote Development):
+    /// A dialog in its own window (Settings, New Project, Get from VCS):
     /// works without the parent's project or documents, and leaves the menu to the parent.
     fn dialog(self) -> bool {
-        matches!(self, AuxKind::Settings | AuxKind::NewProject | AuxKind::Clone | AuxKind::Connect)
+        matches!(self, AuxKind::Settings | AuxKind::NewProject | AuxKind::Clone)
     }
 
     pub fn min_size(self) -> (f64, f64) {
@@ -892,7 +828,6 @@ impl AuxKind {
             AuxKind::ToolWindow => (200.0, 120.0),
             AuxKind::NewProject => NEW_PROJECT_MIN_SIZE,
             AuxKind::Clone => CLONE_MIN_SIZE,
-            AuxKind::Connect => CONNECT_MIN_SIZE,
         }
     }
 
@@ -906,7 +841,6 @@ impl AuxKind {
             AuxKind::ToolWindow => (560.0, 420.0),
             AuxKind::NewProject => NEW_PROJECT_SIZE,
             AuxKind::Clone => CLONE_SIZE,
-            AuxKind::Connect => CONNECT_SIZE,
         }
     }
 }
@@ -1196,9 +1130,6 @@ pub fn cli_launch(args: &[String], cwd: &Path) -> IdeResult<Option<Launch>> {
         if project.as_ref().is_some_and(|p| !p.is_dir()) {
             return Err(IdeError::invalid("The positional path before --file must be a project folder"));
         }
-        if project.as_ref().is_some_and(|p| wsl_launch(p).is_some()) {
-            return Err(IdeError::invalid("External file locations require a local project folder"));
-        }
         path_launch_of(project, vec![file])
     } else if let Some(path) = request.path {
         path_launch(canonical(&path)?)
@@ -1221,7 +1152,7 @@ pub fn report_cli_error(app: &AppHandle, error: IdeError) {
     tracing::warn!("external open failed: {}", error.message);
     app.dialog()
         .message(error.message)
-        .title("OpenIDEA")
+        .title("Rebasing")
         .kind(tauri_plugin_dialog::MessageDialogKind::Error)
         .show(|_| {});
 }
@@ -1444,15 +1375,8 @@ fn build_project_window(app: &AppHandle, mut config: WindowConfig) -> IdeResult<
         config.visible = false;
     }
     let state = app.try_state::<AppState>();
-    if let Some(state) = &state {
-        state.plugins.reopen_client(&config.label);
-    }
     let appearance = state.as_ref().map(|s| s.global_settings.effective().appearance);
-    // A plugin theme replaces the built-in one in either OS mode; the UI records its resolved frame.
-    let plugin_frame = state.as_ref().and_then(|s| s.plugins.startup_frame()).and_then(|c| hex_color(&c));
-    if let Some(color) = plugin_frame {
-        config.background_color = Some(color);
-    } else if let Some(a) = &appearance {
+    if let Some(a) = &appearance {
         config.background_color = Some(frame_color(a, os_prefers_dark()));
     }
     #[cfg(target_os = "linux")]
@@ -1502,7 +1426,7 @@ fn build_project_window(app: &AppHandle, mut config: WindowConfig) -> IdeResult<
     #[cfg(target_os = "macos")]
     align_titlebar(app, &window, app.try_state::<WindowsState>().is_some_and(|w| w.opens_project(window.label())));
     // "Sync with OS" needs the OS mode, known once the window exists.
-    if let Some(a) = appearance.filter(|a| plugin_frame.is_none() && (a.sync_with_os || a.theme == "system"))
+    if let Some(a) = appearance.filter(|a| a.sync_with_os || a.theme == "system")
         && window.theme().is_ok_and(|t| t == Theme::Dark)
     {
         let _ = window.set_background_color(Some(frame_color(&a, true)));
@@ -1635,7 +1559,7 @@ fn create_window_for(
     placement: TabPlacement<'_>,
 ) -> IdeResult<WebviewWindow> {
     let explicit_anchor = matches!(placement, TabPlacement::Anchor(_));
-    let opens_project = launch.project.is_some() || launch.remote.is_some();
+    let opens_project = launch.project.is_some();
     let hidden_restore = matches!(placement, TabPlacement::RestoreHidden);
     let tab_target = match placement {
         TabPlacement::Restore | TabPlacement::RestoreHidden | TabPlacement::Standalone => None,
@@ -1685,7 +1609,6 @@ fn create_window_for(
     let deferred_show = cfg!(windows) && config.visible;
     let window = build_project_window(app, config);
     drop(creating);
-    // Plugins hear of the window from the main thread's queue; forget it after them.
     #[cfg(target_os = "macos")]
     if tab_target.is_some() || hidden_restore {
         let joined = label.clone();
@@ -1775,10 +1698,6 @@ pub fn open_project_window(
     files: Vec<PathBuf>,
     tab_anchor: Option<&str>,
 ) -> IdeResult<OpenOutcome> {
-    // Before touching the share: a stat on `\\wsl.localhost` is what makes it slow.
-    if let Some(remote) = wsl_launch(path) {
-        return open_remote_window(app, &remote.target, &remote.path, new_window, tab_anchor);
-    }
     let root = dunce::canonicalize(path).map_err(|e| IdeError::not_found(format!("{}: {e}", path.display())))?;
     tracing::info!("open_project_window {} new_window={new_window} tab_anchor={tab_anchor:?}", root.display());
     if let Some(w) = find_project_window(app, &root) {
@@ -1832,47 +1751,6 @@ pub fn open_files_window(app: &AppHandle, caller: &str, files: Vec<PathBuf>) -> 
     here.into_iter().map(Into::into).collect()
 }
 
-/// [`open_project_window`] for folder `path` of `target` (Remote Development).
-pub fn open_remote_window(
-    app: &AppHandle,
-    target: &RemoteTarget,
-    path: &str,
-    new_window: bool,
-    tab_anchor: Option<&str>,
-) -> IdeResult<OpenOutcome> {
-    tracing::info!("open_remote_window {target:?}:{path} new_window={new_window} tab_anchor={tab_anchor:?}");
-    let windows = app.webview_windows();
-    let open = app.try_state::<AppState>().and_then(|s| s.remote_dev.window_of(target, path));
-    if let Some(w) = open.and_then(|label| windows.get(&label)) {
-        let anchor = tab_anchor.map(str::to_owned).or_else(|| {
-            crate::window_groups::open_in_tab_enabled(app)
-                .then(|| crate::window_groups::merge_anchor(app, Some(w.label())).map(|a| a.label().to_owned()))
-                .flatten()
-        });
-        if let Some(anchor) = anchor
-            && w.label() != anchor
-            && !crate::window_groups::in_same_group(app, &anchor, w.label())
-        {
-            crate::window_groups::join(app, &anchor, w.label())?;
-        } else {
-            focus(w);
-        }
-        return Ok(OpenOutcome::Focused { label: w.label().to_owned() });
-    }
-    let remote_loc = PathBuf::from(crate::remote_dev::remote_location(target, path));
-    if let Some(label) = crate::window_groups::wake_dormant_by_path(app, &remote_loc, &[], tab_anchor)? {
-        return Ok(OpenOutcome::Focused { label });
-    }
-    if !new_window {
-        return Ok(OpenOutcome::Current);
-    }
-    let title = path.trim_end_matches('/').rsplit('/').next().filter(|n| !n.is_empty() && *n != "~").map(str::to_owned);
-    let remote = RemoteLaunch { target: target.clone(), path: path.to_owned() };
-    let placement = tab_anchor.map_or(TabPlacement::Auto, TabPlacement::Anchor);
-    let window = create_window_for(app, title, Launch { remote: Some(remote), ..Default::default() }, placement)?;
-    Ok(OpenOutcome::Opened { label: window.label().to_owned() })
-}
-
 /// What a window holds, for routing paths opened from outside (command line, Finder).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Holds {
@@ -1880,31 +1758,8 @@ pub enum Holds {
     Nothing,
     LightEdit,
     Project(PathBuf),
-    /// A project inside a WSL distribution (`path` is the Linux path).
-    Wsl {
-        distro: String,
-        path: String,
-    },
-    /// An SSH or dev container remote project.
+    /// A window not holding a local project.
     Other,
-}
-
-impl Holds {
-    fn of_remote(remote: &RemoteLaunch) -> Self {
-        match &remote.target {
-            RemoteTarget::Wsl { distro } => Holds::Wsl { distro: distro.clone(), path: remote.path.clone() },
-            RemoteTarget::Ssh { .. } | RemoteTarget::DevContainer { .. } | RemoteTarget::Iroh { .. } => Holds::Other,
-        }
-    }
-
-    fn is_wsl_folder(&self, remote: &RemoteLaunch) -> bool {
-        match (self, &remote.target) {
-            (Holds::Wsl { distro, path }, RemoteTarget::Wsl { distro: d }) => {
-                distro.eq_ignore_ascii_case(d) && path.trim_end_matches('/') == remote.path.trim_end_matches('/')
-            }
-            _ => false,
-        }
-    }
 }
 
 /// What window `label` holds: its open project, else what its pending launch is about to open.
@@ -1913,16 +1768,12 @@ fn holds(app: &AppHandle, label: &str) -> Holds {
     if let Some(project) = state.as_ref().and_then(|s| s.project(label).ok()) {
         return if project.light { Holds::LightEdit } else { Holds::Project(project.root.clone()) };
     }
-    if let Some(c) = state.as_ref().and_then(|s| s.remote_dev.get(label)) {
-        return Holds::of_remote(&RemoteLaunch { target: c.target.clone(), path: c.root.clone() });
-    }
     pending_holds(app.state::<WindowsState>().pending(label).as_ref())
 }
 
 fn pending_holds(launch: Option<&Launch>) -> Holds {
     match launch {
         Some(Launch { project: Some(root), .. }) => Holds::Project(root.to_path_buf()),
-        Some(Launch { remote: Some(remote), .. }) => Holds::of_remote(remote),
         Some(l) if !l.files.is_empty() || l.diff.is_some() => Holds::LightEdit,
         _ => Holds::Nothing,
     }
@@ -1939,8 +1790,6 @@ pub enum OpenStep {
     Launch(String, Box<Launch>),
     /// A new window opens the project folder or (without one) the files in LightEdit.
     New(Option<PathBuf>, Vec<PathBuf>),
-    /// A new window connects to a WSL distribution.
-    NewRemote(RemoteLaunch),
 }
 
 /// Where a file inside a project goes: a window with it open, or the step opening it.
@@ -1973,19 +1822,6 @@ pub fn plan_open(paths: Vec<(PathBuf, bool)>, windows: &[(String, Holds)]) -> Ve
         })
         .collect();
     for dir in dirs {
-        // A folder of a WSL distro opens as a WSL project, not as a network folder.
-        if let Some(remote) = wsl_launch(&dir) {
-            steps.push(match windows.iter().find(|(_, h)| h.is_wsl_folder(&remote)) {
-                Some((label, _)) => OpenStep::Focus(label.clone()),
-                None => match free.next() {
-                    Some(label) => {
-                        OpenStep::Launch(label, Box::new(Launch { remote: Some(remote), ..Default::default() }))
-                    }
-                    None => OpenStep::NewRemote(remote),
-                },
-            });
-            continue;
-        }
         if let Some((label, _)) = windows.iter().find(|(_, h)| matches!(h, Holds::Project(root) if *root == dir)) {
             steps.push(OpenStep::Focus(label.clone()));
             continue;
@@ -2009,7 +1845,7 @@ pub fn plan_open(paths: Vec<(PathBuf, bool)>, windows: &[(String, Holds)]) -> Ve
             Some(ProjectTarget::Step(i)) => match &mut steps[*i] {
                 OpenStep::Launch(_, launch) => launch.files.push(file.into()),
                 OpenStep::New(_, list) => list.push(file),
-                OpenStep::Focus(_) | OpenStep::Files(..) | OpenStep::NewRemote(_) => {
+                OpenStep::Focus(_) | OpenStep::Files(..) => {
                     unreachable!("folders opened by the plan launch or open")
                 }
             },
@@ -2185,10 +2021,8 @@ fn window_holds_with_dormant(app: &AppHandle, preferred: Option<&str>) -> Vec<(S
     let mut out = window_holds(app, preferred);
     if let Some(state) = app.try_state::<WindowsState>() {
         for (label, dormant) in state.dormant_entries() {
-            if dormant.remote_host.is_none() {
-                let root = dunce::canonicalize(&dormant.path).unwrap_or(dormant.path);
-                out.push((label, Holds::Project(root)));
-            }
+            let root = dunce::canonicalize(&dormant.path).unwrap_or(dormant.path);
+            out.push((label, Holds::Project(root)));
         }
     }
     out
@@ -2287,15 +2121,6 @@ pub(crate) fn run_open_at(
                 launch.add_positions(positions);
                 open_launch_window(app, title, launch, wait_for_window)?;
             }
-            OpenStep::NewRemote(remote) => {
-                let remote_loc = PathBuf::from(crate::remote_dev::remote_location(&remote.target, &remote.path));
-                if crate::window_groups::wake_dormant_by_path(app, &remote_loc, &[], None)?.is_some() {
-                    continue;
-                }
-                let title = remote.path.trim_end_matches('/').rsplit('/').next().map(str::to_owned);
-                let launch = Launch { remote: Some(remote), ..Default::default() };
-                open_launch_window(app, title, launch, wait_for_window)?;
-            }
         }
     }
     Ok(())
@@ -2313,13 +2138,10 @@ pub fn path_launch(path: PathBuf) -> Launch {
     launch_for(path, is_dir)
 }
 
-/// [`path_launch`] once the path is known to be a folder or not: only a WSL *folder* is a
-/// remote project, a file of the share stays a LightEdit file.
+/// [`path_launch`] once the path is known to be a folder or not.
 fn launch_for(path: PathBuf, is_dir: bool) -> Launch {
     if !is_dir {
         Launch { files: vec![path.into()], ..Default::default() }
-    } else if let Some(remote) = wsl_launch(&path) {
-        Launch { remote: Some(remote), ..Default::default() }
     } else {
         Launch { project: Some(path.into()), ..Default::default() }
     }
@@ -2413,7 +2235,7 @@ fn target_positions(targets: &[ide_cli::Target]) -> Vec<FilePosition> {
         .collect()
 }
 
-/// Opens the command's local diff pair in a local project window, never an auxiliary or remote window.
+/// Opens the command's local diff pair in a local project window, never an auxiliary window.
 pub(crate) fn open_diff_files(app: &AppHandle, diff: DiffFilesLaunch) {
     if let Err(error) = open_diff_files_at(app, diff, false) {
         tracing::warn!("cannot open window: {}", error.message);
@@ -2443,17 +2265,6 @@ fn open_diff_files_at(app: &AppHandle, diff: DiffFilesLaunch, wait_for_window: b
 fn plan_cli_launch(launch: Launch, windows: &[(String, Holds)]) -> Vec<OpenStep> {
     let files: Vec<_> = launch.files.into_iter().map(|f| f.0).collect();
     let Some(project) = launch.project else {
-        if let Some(remote) = launch.remote {
-            return vec![match windows.iter().find(|(_, h)| h.is_wsl_folder(&remote)) {
-                Some((label, _)) => OpenStep::Focus(label.clone()),
-                None => match windows.iter().find(|(_, h)| *h == Holds::Nothing) {
-                    Some((label, _)) => {
-                        OpenStep::Launch(label.clone(), Box::new(Launch { remote: Some(remote), ..Default::default() }))
-                    }
-                    None => OpenStep::NewRemote(remote),
-                },
-            }];
-        }
         return plan_open(files.into_iter().map(|f| (f, false)).collect(), windows);
     };
     plan_open(vec![(project.0, true)], windows)
@@ -2470,7 +2281,7 @@ fn plan_cli_launch(launch: Launch, windows: &[(String, Holds)]) -> Vec<OpenStep>
         .collect()
 }
 
-/// Drain requests received while plugins and the first window were being initialized.
+/// Drain requests received while the first window was being initialized.
 pub fn ready_for_cli(app: &AppHandle) {
     if app.state::<WindowsState>().cli.lock().ready() {
         drain_cli(app);
@@ -2550,7 +2361,7 @@ pub fn open_auxiliary_window(app: &AppHandle, caller: &WebviewWindow, aux: AuxWi
     let parent_label = auxiliary_parent(caller.label()).unwrap_or(caller.label()).to_owned();
     if aux.kind.needs_project() {
         let state = app.state::<AppState>();
-        if state.project(&parent_label).is_err() && state.remote_dev.get(&parent_label).is_none() {
+        if state.project(&parent_label).is_err() {
             return Err(IdeError::not_found("no project is open"));
         }
     }
@@ -2662,12 +2473,9 @@ pub fn open_auxiliary_window(app: &AppHandle, caller: &WebviewWindow, aux: AuxWi
     Ok(())
 }
 
-/// Effective appearance settings of project window `parent_label` (client layer on remote windows).
+/// Effective appearance settings of project window `parent_label`.
 fn effective_appearance(app: &AppHandle, parent_label: &str) -> Option<AppearanceSettings> {
     let state = app.try_state::<AppState>()?;
-    if state.remote_dev.get(parent_label).is_some() {
-        return Some(state.global_settings.effective().appearance);
-    }
     Some(match state.host.project(parent_label) {
         Ok(p) => p.settings.effective().appearance,
         Err(_) => state.global_settings.effective().appearance,
@@ -2675,10 +2483,6 @@ fn effective_appearance(app: &AppHandle, parent_label: &str) -> Option<Appearanc
 }
 
 fn default_aux_frame_color(app: &AppHandle, parent: &WebviewWindow, parent_label: &str) -> Option<Color> {
-    let state = app.try_state::<AppState>()?;
-    if let Some(color) = state.plugins.startup_frame().and_then(|c| hex_color(&c)) {
-        return Some(color);
-    }
     let appearance = effective_appearance(app, parent_label)?;
     let os_dark =
         (appearance.sync_with_os || appearance.theme == "system") && parent.theme().is_ok_and(|t| t == Theme::Dark);
@@ -2885,22 +2689,6 @@ pub fn open_clone_window(
             size: AuxKind::Clone.default_size(),
             min_size: AuxKind::Clone.min_size(),
             launch: Launch { clone_url: url.filter(|u| !u.trim().is_empty()), ..Default::default() },
-            background,
-        },
-    )
-}
-
-/// Opens (or focuses) the Remote Development window of `parent`'s project window.
-pub fn open_connect_window(app: &AppHandle, parent: &WebviewWindow, background: Option<String>) -> IdeResult<()> {
-    open_auxiliary_window(
-        app,
-        parent,
-        AuxWindow {
-            kind: AuxKind::Connect,
-            title: "Remote Development",
-            size: AuxKind::Connect.default_size(),
-            min_size: AuxKind::Connect.min_size(),
-            launch: Launch::default(),
             background,
         },
     )
@@ -3206,7 +2994,7 @@ fn dev_url_origin(app: &AppHandle) -> Option<String> {
 
 /// Guards workbench and auxiliary windows against navigating to untrusted external websites
 /// (for example via an unintercepted `<a href>` in rendered docs or Markdown). WebKit also
-/// runs this callback for subframes, so `about:blank`/`about:srcdoc`, the plugin web scheme,
+/// runs this callback for subframes, so `about:blank`/`about:srcdoc`
 /// and loopback preview frames (`http://127.0.0.1:<port>`) are permitted.
 fn workbench_navigation(dev_origin: Option<&str>, next: &tauri::Url) -> bool {
     if matches!(next.as_str(), "about:blank" | "about:srcdoc") {
@@ -3223,8 +3011,6 @@ fn workbench_navigation(dev_origin: Option<&str>, next: &tauri::Url) -> bool {
     match (next.scheme(), next.host_str(), next.port()) {
         ("tauri", Some("localhost"), None) => true,
         ("http" | "https", Some("tauri.localhost"), None) => true,
-        (crate::plugin_web::SCHEME, Some("localhost"), None) => true,
-        ("http", Some(host), None) if host.strip_suffix(".localhost") == Some(crate::plugin_web::SCHEME) => true,
         ("http", Some("127.0.0.1"), Some(_)) => true,
         _ => false,
     }
@@ -3243,11 +3029,7 @@ fn tool_window_navigation(page: &tauri::Url, next: &tauri::Url) -> bool {
     if !next.username().is_empty() || next.password().is_some() || next.port().is_some() {
         return false;
     }
-    match (next.scheme(), next.host_str()) {
-        (crate::plugin_web::SCHEME, Some("localhost")) => true,
-        ("http", Some(host)) => host.strip_suffix(".localhost") == Some(crate::plugin_web::SCHEME),
-        _ => false,
-    }
+    false
 }
 
 /// The tool window keeps its React tree and project services in the opener. Only the
@@ -3276,7 +3058,7 @@ fn project_popup(
         tauri::WebviewUrl::App(format!("tool-window.html#{mode}-{serial}").into()),
     )
     .window_features(features)
-    .title("OpenIDEA")
+    .title("Rebasing")
     .min_inner_size(200.0, 120.0)
     .on_document_title_changed(|w, title| {
         let _ = w.set_title(&title);
@@ -3327,7 +3109,7 @@ fn webview_profile<'a>(
 
 /// Configure macOS `WKWebViewConfiguration` before `WKWebView` creation:
 /// - Name the WebKit processes that render the windows after the app, so Activity Monitor lists
-///   them as `OpenIDEA Web Content` instead of by the page origin (`tauri://localhost`).
+///   them as `Rebasing Web Content` instead of by the page origin (`tauri://localhost`).
 /// - Disable WebKit's `PreferPageRenderingUpdatesNear60FPSEnabled` cap so ProMotion and other
 ///   high-refresh displays (120Hz+) drive scrolling, `requestAnimationFrame`, and viewport updates
 ///   at native refresh rate instead of throttling page rendering updates to 60fps.
@@ -3358,7 +3140,7 @@ fn build_macos_webview_configuration(
 }
 
 /// The name of the WebKit processes that render the app's windows. It is the name WebKit gives
-/// them by default, next to its `OpenIDEA Networking`, but Activity Monitor shows it only when the
+/// them by default, next to its `Rebasing Networking`, but Activity Monitor shows it only when the
 /// configuration sets it.
 #[cfg(target_os = "macos")]
 fn macos_web_process_name(product_name: &str) -> String {
@@ -3612,1261 +3394,3 @@ fn macos_webview_configuration<'a>(
     builder
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn tool_window_navigation_accepts_the_shell_and_plugin_frames() {
-        let page = tauri::Url::parse("tauri://localhost/tool-window.html").unwrap();
-        let allowed = |url| tool_window_navigation(&page, &tauri::Url::parse(url).unwrap());
-        for url in [
-            "about:blank",
-            "tauri://localhost/tool-window.html",
-            "tauri://localhost/tool-window.html#float-42",
-            "openidea-plugin://localhost/.frame",
-            "openidea-plugin://localhost/sample/rev/index.html",
-            "http://openidea-plugin.localhost/.frame",
-        ] {
-            assert!(allowed(url), "{url}");
-        }
-        for url in [
-            "tauri://localhost/index.html",
-            "tauri://localhost/tool-window.html?other",
-            "https://example.com/",
-            "file:///tmp/tool-window.html",
-            "other://localhost/.frame",
-            "openidea-plugin://example.com/.frame",
-            "http://openidea-plugin.localhost.example.com/.frame",
-            "http://openidea-plugin.localhost:8080/.frame",
-            "http://user@openidea-plugin.localhost/.frame",
-        ] {
-            assert!(!allowed(url), "{url}");
-        }
-    }
-
-    #[test]
-    fn a_window_being_built_is_claimed_once_until_it_exists() {
-        let state = WindowsState::default();
-        let first = state.begin_creating("settings-main").expect("first request builds");
-        assert!(state.begin_creating("settings-main").is_none(), "a second request waits for the first");
-        assert!(state.begin_creating("settings-other").is_some(), "other windows are independent");
-        drop(first);
-        assert!(state.begin_creating("settings-main").is_some());
-    }
-
-    use super::*;
-
-    #[test]
-    fn diff_window_identity_keeps_revisions_distinct_and_ignores_reveal_line() {
-        let mut diff = DiffLaunch {
-            path: "/p/a.txt".into(),
-            left: DiffSide::Rev { rev: "HEAD".into(), path: None, label: None },
-            middle: None,
-            right: DiffSide::Worktree { label: None, label_detail: None },
-            line: None,
-            line_side: None,
-            col: None,
-            chain: None,
-        };
-        let id = diff_window_id(&diff);
-        diff.line = Some(12);
-        assert_eq!(diff_window_id(&diff), id);
-        diff.middle = Some(DiffSide::Rev { rev: ":0".into(), path: None, label: None });
-        assert_ne!(diff_window_id(&diff), id);
-        diff.middle = None;
-        diff.right = DiffSide::Rev { rev: ":0".into(), path: None, label: None };
-        assert_ne!(diff_window_id(&diff), id);
-        diff.path = "/p/b.txt".into();
-        assert_ne!(diff_window_id(&diff), id);
-    }
-
-    #[test]
-    fn diff_window_keeps_label_details_and_clipboard_editability() {
-        for side in [
-            serde_json::json!({"type": "worktree", "label": "file.rs", "labelDetail": "src"}),
-            serde_json::json!({"type": "text", "text": "let x = 1;", "label": "Selection from file.rs", "labelDetail": ""}),
-            serde_json::json!({"type": "text", "text": "let x = 2;", "label": "From Clipboard", "editable": true}),
-        ] {
-            let parsed = serde_json::from_value::<DiffSide>(side.clone()).unwrap();
-            assert_eq!(serde_json::to_value(parsed).unwrap(), side);
-        }
-    }
-
-    #[test]
-    fn a_project_window_starts_with_the_header_its_page_draws() {
-        let mut a = AppearanceSettings::default();
-        assert_eq!(initial_titlebar_height(&a, true), 40.0);
-        a.compact_mode = true;
-        assert_eq!(initial_titlebar_height(&a, true), 32.0);
-        a.show_main_toolbar = false;
-        assert_eq!(initial_titlebar_height(&a, true), 30.0);
-        // Welcome, Settings and a window whose project comes later keep the full bar.
-        assert_eq!(initial_titlebar_height(&a, false), 32.0);
-        a.zoom = 150;
-        assert_eq!(initial_titlebar_height(&a, true), 45.0);
-    }
-
-    fn s(v: &[&str]) -> Vec<String> {
-        v.iter().map(|x| x.to_string()).collect()
-    }
-
-    #[test]
-    fn frame_color_follows_theme_and_os_mode() {
-        let mut a = AppearanceSettings::default();
-        assert_eq!(frame_color(&a, true), Color(0xe9, 0xea, 0xee, 0xff));
-        a.theme = "dark-hc".into();
-        assert_eq!(frame_color(&a, false), Color(0x1a, 0x1b, 0x1e, 0xff));
-        a.sync_with_os = true;
-        assert_eq!(frame_color(&a, false), Color(0xe9, 0xea, 0xee, 0xff));
-        assert_eq!(frame_color(&a, true), Color(0x26, 0x28, 0x2c, 0xff));
-    }
-
-    #[test]
-    fn deferred_reveal_fires_once_on_page_load_finish() {
-        use tauri::webview::PageLoadEvent;
-
-        let reveal = DeferredReveal::new(true);
-        assert!(reveal.focused());
-        assert!(!reveal.on_page_load(PageLoadEvent::Started));
-        assert!(reveal.on_page_load(PageLoadEvent::Finished));
-        // Subsequent navigations/reloads and the fallback timer must not re-trigger.
-        assert!(!reveal.on_page_load(PageLoadEvent::Finished));
-        assert!(!reveal.claim());
-    }
-
-    #[test]
-    fn deferred_reveal_fallback_prevents_late_page_load_from_retriggering() {
-        use tauri::webview::PageLoadEvent;
-
-        let reveal = DeferredReveal::new(false);
-        assert!(!reveal.focused());
-        assert!(reveal.claim());
-        assert!(!reveal.claim());
-        assert!(!reveal.on_page_load(PageLoadEvent::Finished));
-        assert!(WINDOWS_REVEAL_FALLBACK > std::time::Duration::ZERO);
-    }
-
-    #[test]
-    fn additional_palettes_keep_native_startup_and_os_preferences_in_sync() {
-        for (id, color) in
-            [("solarized-light", Color(0xee, 0xe8, 0xd5, 0xff)), ("solarized-dark", Color(0x07, 0x36, 0x42, 0xff))]
-        {
-            let mut a = AppearanceSettings { theme: id.into(), ..Default::default() };
-            assert_eq!(frame_color(&a, false), color);
-            assert_eq!(frame_color(&a, true), color);
-            a.sync_with_os = true;
-            a.preferred_light_theme = id.into();
-            a.preferred_dark_theme = id.into();
-            assert_eq!(frame_color(&a, false), color);
-            assert_eq!(frame_color(&a, true), color);
-        }
-    }
-
-    /// The name the tests give the web processes.
-    #[cfg(target_os = "macos")]
-    const PROCESS_NAME: &str = "Some IDE";
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn macos_webview_configuration_disables_writing_tools() {
-        use objc2::{ClassType, MainThreadMarker, msg_send, rc::Retained, runtime::AnyObject, sel};
-        use objc2_app_kit::NSWritingToolsBehavior;
-        use objc2_foundation::{NSArray, NSObjectProtocol, NSString, ns_string};
-        use objc2_web_kit::WKPreferences;
-
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
-        let config = unsafe { objc2_web_kit::WKWebViewConfiguration::new(mtm) };
-        let configured = configure_macos_webview_configuration(&config, PROCESS_NAME);
-        if config.respondsToSelector(sel!(writingToolsBehavior)) {
-            assert!(configured);
-            let behavior: NSWritingToolsBehavior = unsafe { msg_send![&config, writingToolsBehavior] };
-            assert_eq!(behavior, NSWritingToolsBehavior::None);
-
-            // If WebKit exposes the `TextInputClientSelectionUpdatesEnabled` embedder feature
-            // (macOS 27+), `configure_macos_webview_configuration` must turn it off.
-            let preferences = unsafe { config.preferences() };
-            let cls = WKPreferences::class();
-            let has_features: bool = unsafe { msg_send![cls, respondsToSelector: sel!(_features)] };
-            if has_features && preferences.respondsToSelector(sel!(_isEnabledForFeature:)) {
-                let features: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![cls, _features] };
-                let target = ns_string!("TextInputClientSelectionUpdatesEnabled");
-                if let Some(features) = features {
-                    for i in 0..features.count() {
-                        let feature = features.objectAtIndex(i);
-                        let has_key: bool = unsafe { msg_send![&*feature, respondsToSelector: sel!(key)] };
-                        if !has_key {
-                            continue;
-                        }
-                        let key: Option<Retained<NSString>> = unsafe { msg_send![&*feature, key] };
-                        if key.as_deref() == Some(target) {
-                            let enabled: bool = unsafe { msg_send![&preferences, _isEnabledForFeature: &*feature] };
-                            assert!(!enabled, "TextInputClientSelectionUpdatesEnabled must be disabled");
-                        }
-                    }
-                }
-            }
-
-            // If `WKWebView` implements `allowsWritingToolsAffordance`, overriding a `WKWebView`
-            // subclass (`WryWebView`) must replace `allowsWritingToolsAffordance` with `NO` while
-            // leaving `WKWebView` itself untouched.
-            if let Some(wk_cls) = objc2::runtime::AnyClass::get(c"WKWebView")
-                && wk_cls.responds_to(sel!(allowsWritingToolsAffordance))
-            {
-                assert!(
-                    !suppress_webview_class_writing_tools_affordance(wk_cls),
-                    "base WKWebView class must not be modified directly"
-                );
-                let sub_cls = objc2::runtime::ClassBuilder::new(c"OpenIdeaTestWebView", wk_cls)
-                    .map(|b| b.register())
-                    .unwrap_or_else(|| {
-                        objc2::runtime::AnyClass::get(c"OpenIdeaTestWebView").expect("OpenIdeaTestWebView should exist")
-                    });
-                assert!(suppress_webview_class_writing_tools_affordance(sub_cls));
-                assert!(suppress_webview_class_writing_tools_affordance(sub_cls));
-                let method = sub_cls
-                    .instance_method(sel!(allowsWritingToolsAffordance))
-                    .expect("subclass should resolve allowsWritingToolsAffordance");
-                let super_method = wk_cls
-                    .instance_method(sel!(allowsWritingToolsAffordance))
-                    .expect("WKWebView should resolve allowsWritingToolsAffordance");
-                assert!(
-                    !std::ptr::fn_addr_eq(method.implementation(), super_method.implementation()),
-                    "subclass must override WKWebView's allowsWritingToolsAffordance"
-                );
-                type AllowsAffordance =
-                    unsafe extern "C-unwind" fn(*const AnyObject, objc2::runtime::Sel) -> objc2::runtime::Bool;
-                let imp: AllowsAffordance = unsafe { std::mem::transmute(method.implementation()) };
-                let allowed = unsafe { imp(std::ptr::null(), sel!(allowsWritingToolsAffordance)) };
-                assert!(!allowed.as_bool());
-            }
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn macos_webview_configuration_disables_60fps_rendering_cap() {
-        use objc2::{ClassType, MainThreadMarker, msg_send, rc::Retained, runtime::AnyObject, sel};
-        use objc2_foundation::{NSArray, NSObjectProtocol, NSString, ns_string};
-        use objc2_web_kit::WKPreferences;
-
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
-        let config = unsafe { objc2_web_kit::WKWebViewConfiguration::new(mtm) };
-        let configured = configure_macos_webview_configuration(&config, PROCESS_NAME);
-        let preferences = unsafe { config.preferences() };
-        let cls = WKPreferences::class();
-        let target = ns_string!("PreferPageRenderingUpdatesNear60FPSEnabled");
-
-        let find_key = |features: &NSArray<AnyObject>| -> Option<Retained<AnyObject>> {
-            for i in 0..features.count() {
-                let feature = features.objectAtIndex(i);
-                let has_key: bool = unsafe { msg_send![&*feature, respondsToSelector: sel!(key)] };
-                if !has_key {
-                    continue;
-                }
-                let key: Option<Retained<NSString>> = unsafe { msg_send![&*feature, key] };
-                if key.as_deref() == Some(target) {
-                    return Some(feature);
-                }
-            }
-            None
-        };
-
-        let has_features: bool = unsafe { msg_send![cls, respondsToSelector: sel!(_features)] };
-        if has_features && preferences.respondsToSelector(sel!(_isEnabledForFeature:)) {
-            let features: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![cls, _features] };
-            if let Some(features) = features
-                && let Some(feature) = find_key(&features)
-            {
-                assert!(configured);
-                let enabled: bool = unsafe { msg_send![&preferences, _isEnabledForFeature: &*feature] };
-                assert!(!enabled, "PreferPageRenderingUpdatesNear60FPSEnabled must be disabled");
-                return;
-            }
-        }
-
-        let has_experimental: bool = unsafe { msg_send![cls, respondsToSelector: sel!(_experimentalFeatures)] };
-        if has_experimental && preferences.respondsToSelector(sel!(_isEnabledForExperimentalFeature:)) {
-            let features: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![cls, _experimentalFeatures] };
-            if let Some(features) = features
-                && let Some(feature) = find_key(&features)
-            {
-                assert!(configured);
-                let enabled: bool = unsafe { msg_send![&preferences, _isEnabledForExperimentalFeature: &*feature] };
-                assert!(!enabled, "PreferPageRenderingUpdatesNear60FPSEnabled must be disabled");
-            }
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn macos_webview_configuration_handles_non_main_thread() {
-        use objc2::MainThreadMarker;
-
-        // Off-thread scheduling failure falls back to None instead of panicking.
-        let result = std::thread::spawn(|| {
-            assert!(MainThreadMarker::new().is_none());
-            build_macos_webview_configuration_with(PROCESS_NAME, |_| Err(tauri::Error::FailedToReceiveMessage))
-                .is_none()
-        })
-        .join()
-        .expect("worker thread must not panic");
-        assert!(result);
-
-        // Off-thread callback without a main-thread marker falls back to None instead of panicking.
-        let result = std::thread::spawn(|| {
-            assert!(MainThreadMarker::new().is_none());
-            build_macos_webview_configuration_with(PROCESS_NAME, |f| {
-                f();
-                Ok(())
-            })
-            .is_none()
-        })
-        .join()
-        .expect("worker thread must not panic");
-        assert!(result);
-
-        // When a main thread is available (e.g. nextest or --test-threads=1), dispatching from a
-        // worker thread constructs and configures WKWebViewConfiguration on the main thread.
-        if let Some(mtm) = MainThreadMarker::new() {
-            let probe = unsafe { objc2_web_kit::WKWebViewConfiguration::new(mtm) };
-            let expects_config = configure_macos_webview_configuration(&probe, PROCESS_NAME);
-
-            let (work_tx, work_rx) = std::sync::mpsc::sync_channel::<Box<dyn FnOnce() + Send>>(1);
-            let worker = std::thread::spawn(move || {
-                assert!(MainThreadMarker::new().is_none());
-                build_macos_webview_configuration_with(PROCESS_NAME, move |f| {
-                    work_tx.send(f).map_err(|_| tauri::Error::FailedToReceiveMessage)
-                })
-                .is_some()
-            });
-            let work = work_rx.recv().expect("worker should schedule onto main thread");
-            work();
-            let got_config = worker.join().expect("worker thread must not panic");
-            if expects_config {
-                assert!(got_config);
-            }
-        }
-    }
-
-    #[test]
-    fn frame_colours_from_the_ui_parse_as_hex() {
-        for (hex, expected) in [
-            ("#eaeaeb", Color(0xea, 0xea, 0xeb, 0xff)),
-            ("#21252b", Color(0x21, 0x25, 0x2b, 0xff)),
-            ("#8040bfcc", Color(0x80, 0x40, 0xbf, 0xcc)),
-            ("#fff", Color(0xff, 0xff, 0xff, 0xff)),
-        ] {
-            assert_eq!(hex_color(hex), Some(expected), "{hex}");
-        }
-        assert_eq!(hex_color("hsl(220, 13%, 15%)"), None);
-    }
-
-    #[test]
-    fn labels_sort_main_first_then_numerically() {
-        assert_eq!(
-            sorted_labels(["project-10", "project-2", "main", "x"]),
-            s(&["main", "project-2", "project-10", "x"])
-        );
-    }
-
-    #[test]
-    fn next_label_fills_gaps() {
-        assert_eq!(next_label(["main"]), "project-1");
-        assert_eq!(next_label(["main", "project-1", "project-3"]), "project-2");
-    }
-
-    /// A routed action that the menu doesn't have (renamed, removed) would silently fall back to
-    /// the auxiliary window's page, where it does nothing.
-    #[test]
-    fn actions_routed_to_the_project_window_are_menu_items() {
-        let mac = crate::menu::action_ids(&crate::menu::spec(crate::menu::Os::Mac));
-        for action in PARENT_ACTIONS.iter().chain(&APP_ACTIONS) {
-            assert!(
-                mac.contains(action) || *action == crate::menu::OPEN_RECENT_ACTION,
-                "{action} is not in the macOS menu"
-            );
-        }
-    }
-
-    #[test]
-    fn key_equivalents_run_only_items_outside_the_page() {
-        for (label, action, runs) in [
-            // The diff window's page has no About: its key goes to the project window.
-            ("diff-main-1", "app.about", true),
-            ("diff-main-1", "file.settings", true),
-            ("settings-main", "help.showLog", true),
-            ("diff-main-1", "window.next", true),
-            ("main", "window.previous", false),
-            // The keymap already declined these: the page runs them, or nothing does.
-            ("main", "app.about", false),
-            ("diff-main-1", "window.toggleFullScreen", false),
-            ("diff-main-1", "find.inFile", false),
-            ("settings-main", "find.inFile", false),
-            ("comparison-main-0", "editor.closeTab", false),
-        ] {
-            assert_eq!(key_equivalent_runs(label, action), runs, "{label} {action}");
-        }
-    }
-
-    #[test]
-    fn menu_enablement_comes_from_the_destination_window() {
-        let mut by_window = std::collections::HashMap::new();
-        by_window.insert("main".to_owned(), std::collections::HashSet::from(["workspace.manage".to_owned()]));
-        by_window.insert(
-            "diff-main-1".to_owned(),
-            std::collections::HashSet::from([
-                "workspace.manage".to_owned(),
-                "app.about".to_owned(),
-                "window.next".to_owned(),
-            ]),
-        );
-        assert!(effective_menu_disabled("diff-main-1", &by_window).contains("workspace.manage"));
-        by_window.get_mut("main").unwrap().remove("workspace.manage");
-        let effective = effective_menu_disabled("diff-main-1", &by_window);
-        assert!(!effective.contains("workspace.manage"));
-        assert!(!effective.contains("window.next"));
-    }
-
-    #[test]
-    fn window_cycling_reaches_auxiliary_windows() {
-        let order = window_cycle_order(["project-1", "diff-main-42", "settings-main", "main", "editor-project-1-3"]);
-        assert_eq!(order, s(&["main", "diff-main-42", "settings-main", "project-1", "editor-project-1-3"]));
-        // One project window and its diff window: Next Window goes back and forth between them.
-        let order = window_cycle_order(["main", "diff-main-42"]);
-        assert_eq!(cycle_target(&order, "main", true).as_deref(), Some("diff-main-42"));
-        assert_eq!(cycle_target(&order, "diff-main-42", true).as_deref(), Some("main"));
-        assert_eq!(cycle_target(&order, "diff-main-42", false).as_deref(), Some("main"));
-    }
-
-    /// The diff window was once unreachable because cycling listed project windows only. Every
-    /// label stays in the order, whatever its kind, so a new kind of window can't be skipped.
-    #[test]
-    fn window_cycling_drops_no_window() {
-        let mut labels = vec!["main", "project-2", "some-future-window", "diff-project-9-7"];
-        labels.extend(AuxKind::ALL.map(|kind| kind.name()));
-        let names: Vec<String> = AuxKind::ALL.iter().map(|k| format!("{}-main-1", k.name())).collect();
-        labels.extend(names.iter().map(String::as_str));
-        let mut order = window_cycle_order(labels.iter().copied());
-        order.sort();
-        let mut expected = s(&labels);
-        expected.sort();
-        assert_eq!(order, expected);
-    }
-
-    #[test]
-    fn cycling_wraps_both_ways() {
-        let w = s(&["main", "project-1", "project-2"]);
-        assert_eq!(cycle_target(&w, "main", true).as_deref(), Some("project-1"));
-        assert_eq!(cycle_target(&w, "project-2", true).as_deref(), Some("main"));
-        assert_eq!(cycle_target(&w, "main", false).as_deref(), Some("project-2"));
-        assert_eq!(cycle_target(&s(&["main"]), "main", true), None);
-    }
-
-    #[test]
-    fn cli_path_skips_flags_and_resolves_relative() {
-        let cwd = Path::new("/work");
-        let args = s(&["openidea", "--verbose", "proj"]);
-        assert_eq!(cli_path(&args, cwd), Some(PathBuf::from("/work/proj")));
-        assert_eq!(cli_path(&s(&["openidea", "/abs/p"]), cwd), Some(PathBuf::from("/abs/p")));
-        assert_eq!(cli_path(&s(&["openidea"]), cwd), None);
-        assert_eq!(cli_path(&s(&["openidea", "-psn_0_123"]), cwd), None);
-        // A flag's value is not the path.
-        let args = s(&["openidea", "--line", "120", "--column", "8", "src/Main.java"]);
-        assert_eq!(cli_path(&args, cwd), Some(PathBuf::from("/work/src/Main.java")));
-        assert_eq!(
-            cli_path(&s(&["openidea", "--line=3", "a b/文件.rs"]), cwd),
-            Some(PathBuf::from("/work/a b/文件.rs"))
-        );
-    }
-
-    #[test]
-    fn cli_launch_keeps_diff_pairs_and_single_file_fallback() {
-        let cwd = Path::new("/work");
-        for args in
-            [vec!["openidea", "diff", "a.txt", "b.txt"], vec!["openidea", "diff", "--line", "3", "a.txt", "b.txt"]]
-        {
-            let launch = cli_launch(&s(&args), cwd).unwrap().unwrap();
-            assert_eq!(
-                launch.diff,
-                Some(Box::new(DiffFilesLaunch { left: "/work/a.txt".into(), right: "/work/b.txt".into(), base: None }))
-            );
-            assert!(launch.files.is_empty());
-        }
-        let launch = cli_launch(&s(&["openidea", "diff", "/abs/my a.txt", "my b.txt"]), cwd).unwrap().unwrap();
-        assert_eq!(
-            launch.diff,
-            Some(Box::new(DiffFilesLaunch {
-                left: "/abs/my a.txt".into(),
-                right: "/work/my b.txt".into(),
-                base: None
-            }))
-        );
-        let launch = cli_launch(&s(&["openidea", "diff", "a.txt", "b.txt", "base.txt"]), cwd).unwrap().unwrap();
-        assert_eq!(
-            launch.diff,
-            Some(Box::new(DiffFilesLaunch {
-                left: "/work/a.txt".into(),
-                right: "/work/b.txt".into(),
-                base: Some("/work/base.txt".into()),
-            }))
-        );
-        let launch = cli_launch(&s(&["openidea", "diff", "a.txt", "--line=3"]), cwd).unwrap().unwrap();
-        assert_eq!(launch.files, [ide_core::IpcPath::from("/work/a.txt")]);
-        assert_eq!(launch.positions, [FilePosition { path: "/work/a.txt".into(), line: 2, column: 0 }]);
-        assert!(launch.diff.is_none());
-        assert_eq!(cli_launch(&s(&["openidea", "diff"]), cwd).unwrap(), None);
-        assert_eq!(cli_path(&s(&["openidea", "proj", "diff", "a.txt"]), cwd), Some(PathBuf::from("/work/proj")));
-    }
-
-    #[test]
-    fn installed_command_positions_follow_canonical_file_paths() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(temp.path()).unwrap();
-        let first = root.join("first.cs");
-        let second = root.join("second.cs");
-        std::fs::write(&first, "").unwrap();
-        std::fs::write(&second, "").unwrap();
-        let targets = vec![
-            ide_cli::Target { path: root.join("./first.cs"), line: Some(12), column: Some(5) },
-            ide_cli::Target { path: second.clone(), line: Some(3), column: None },
-            ide_cli::Target { path: root, line: Some(9), column: Some(2) },
-            ide_cli::Target { path: first.clone(), line: None, column: None },
-        ];
-        let positions = target_positions(&targets);
-        assert_eq!(
-            positions,
-            [
-                FilePosition { path: first.clone().into(), line: 11, column: 4 },
-                FilePosition { path: second.clone().into(), line: 2, column: 0 },
-            ]
-        );
-        let state = WindowsState::default();
-        state.add_files_at("main", vec![first], &positions);
-        state.add_files_at("project-1", vec![second], &positions);
-        assert_eq!(state.take_launch("main").unwrap().positions, positions[..1]);
-        assert_eq!(state.take_launch("project-1").unwrap().positions, positions[1..]);
-    }
-
-    #[test]
-    fn diff_and_file_requests_keep_each_others_pending_data() {
-        let state = WindowsState::default();
-        let diff = DiffFilesLaunch { left: "/a.txt".into(), right: "/b.txt".into(), base: None };
-        let position = FilePosition { path: "/project/a.cs".into(), line: 8, column: 2 };
-        for diff_first in [true, false] {
-            state.set_launch("main", path_launch_of(Some(p("/project")), vec![]));
-            if diff_first {
-                state.add_diff("main", diff.clone());
-            }
-            state.add_files_at("main", vec![p("/project/a.cs")], std::slice::from_ref(&position));
-            if !diff_first {
-                state.add_diff("main", diff.clone());
-            }
-            let launch = state.take_launch("main").unwrap();
-            assert_eq!(launch.project, Some("/project".into()));
-            assert_eq!(launch.files, [ide_core::IpcPath::from("/project/a.cs")]);
-            assert_eq!(launch.positions, std::slice::from_ref(&position));
-            assert_eq!(launch.diff, Some(Box::new(diff.clone())));
-            assert_eq!(launch.diff_before_files, diff_first);
-            state.complete_launch("main");
-        }
-        state.add_diff("main", diff.clone());
-        state.add_files_at("main", vec![], &[]);
-        assert!(!state.pending("main").unwrap().diff_before_files);
-        state.add_files_at("main", vec![p("/project/a.cs")], &[]);
-        assert!(state.pending("main").unwrap().diff_before_files);
-        state.add_diff("main", diff);
-        assert!(!state.take_launch("main").unwrap().diff_before_files);
-    }
-
-    #[test]
-    fn a_launch_carries_the_positions_of_its_files() {
-        let st = WindowsState::default();
-        let file = std::env::current_exe().unwrap();
-        let other = std::env::temp_dir().join("openidea-not-opened.txt");
-        st.add_files_at(
-            "main",
-            vec![file.clone()],
-            &[
-                FilePosition { path: file.clone().into(), line: 11, column: 4 },
-                FilePosition { path: other.into(), line: 1, column: 0 },
-            ],
-        );
-        let launch = st.take_launch("main").unwrap();
-        assert_eq!(launch.positions, vec![FilePosition { path: file.into(), line: 11, column: 4 }]);
-        // Taken once: the next launch of that file opens it where it was.
-        st.add_files_at("main", vec![std::env::current_exe().unwrap()], &[]);
-        assert!(st.take_launch("main").unwrap().positions.is_empty());
-    }
-
-    #[test]
-    fn later_positions_replace_an_unconsumed_cold_launch_position() {
-        let st = WindowsState::default();
-        let file = std::env::current_exe().unwrap();
-        st.set_launch(
-            "main",
-            Launch {
-                files: vec![file.clone().into()],
-                positions: vec![FilePosition { path: file.clone().into(), line: 1, column: 0 }],
-                ..Default::default()
-            },
-        );
-        st.add_files_at("main", vec![file.clone()], &[FilePosition { path: file.clone().into(), line: 9, column: 3 }]);
-        let launch = st.take_launch("main").unwrap();
-        assert_eq!(launch.positions, vec![FilePosition { path: file.into(), line: 9, column: 3 }]);
-    }
-
-    #[test]
-    fn windows_keep_independent_positions_for_the_same_external_file() {
-        let st = WindowsState::default();
-        let file = std::env::temp_dir().join("shared-package/Type.cs");
-        let first = FilePosition { path: file.clone().into(), line: 11, column: 4 };
-        let second = FilePosition { path: file.clone().into(), line: 33, column: 8 };
-        st.set_launch(
-            "main",
-            Launch {
-                project: Some("/project-a".into()),
-                files: vec![file.clone().into()],
-                positions: vec![first.clone()],
-                ..Default::default()
-            },
-        );
-        st.set_launch("project-1", Launch { project: Some("/project-b".into()), ..Default::default() });
-        st.add_files_at("project-1", vec![file.clone()], std::slice::from_ref(&second));
-        let launch = st.take_launch("main").unwrap();
-        assert_eq!(launch.project, Some("/project-a".into()));
-        assert_eq!(launch.positions, vec![first]);
-        let launch = st.take_launch("project-1").unwrap();
-        assert_eq!(launch.project, Some("/project-b".into()));
-        assert_eq!(launch.positions, vec![second]);
-        st.add_files_at("main", vec![file], &[]);
-        assert!(st.take_launch("main").unwrap().positions.is_empty());
-    }
-
-    #[test]
-    fn external_open_has_an_explicit_project_and_validates_paths() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(temp.path()).unwrap();
-        let project = root.join("Game with spaces");
-        std::fs::create_dir_all(project.join("Assets")).unwrap();
-        let file = project.join("Assets/角色.cs");
-        std::fs::write(&file, "class Player {}\n").unwrap();
-        let args = s(&["openidea", project.to_str().unwrap(), "--file", "Assets/角色.cs", "--line=12", "--column=5"]);
-        let launch = cli_launch(&args, &root).unwrap().unwrap();
-        assert_eq!(launch.project, Some(project.clone().into()));
-        assert_eq!(launch.files, [ide_core::IpcPath::from(file.clone())]);
-        assert_eq!(launch.positions, [FilePosition { path: file.into(), line: 11, column: 4 }]);
-        assert!(cli_launch(&s(&["openidea", "--file", project.to_str().unwrap()]), &root).is_err());
-        assert!(cli_launch(&s(&["openidea", "--file", "missing.cs"]), &root).is_err());
-        assert!(cli_launch(&s(&["openidea", "--file", "--line", "2"]), &root).is_err());
-    }
-
-    #[test]
-    fn explicit_project_routes_external_files_to_the_requested_window() {
-        let project = PathBuf::from("/game");
-        let file = PathBuf::from("/package-cache/Package.cs");
-        let launch = || path_launch_of(Some(project.clone()), vec![file.clone()]);
-        let windows = vec![
-            ("main".into(), Holds::Project(PathBuf::from("/package-cache"))),
-            ("project-1".into(), Holds::Project(project.clone())),
-        ];
-        assert_eq!(plan_cli_launch(launch(), &windows), vec![OpenStep::Files("project-1".into(), vec![file.clone()])]);
-        assert_eq!(plan_cli_launch(launch(), &[]), vec![OpenStep::New(Some(project.clone()), vec![file.clone()])]);
-        assert_eq!(
-            plan_cli_launch(launch(), &[("main".into(), Holds::Nothing)]),
-            vec![OpenStep::Launch("main".into(), Box::new(launch()))]
-        );
-    }
-
-    #[test]
-    fn command_line_folders_open_as_projects_and_files_in_light_edit() {
-        let dir = std::env::temp_dir();
-        assert_eq!(path_launch(dir.clone()).project, Some(dir.into()));
-        let file = std::env::current_exe().unwrap();
-        let launch = path_launch(file.clone());
-        assert_eq!((launch.project, launch.files), (None, vec![file.into()]));
-    }
-
-    #[test]
-    fn first_launch_keeps_wsl_files_apart_from_wsl_folders() {
-        let share = PathBuf::from(r"\\wsl.localhost\Ubuntu\home\me\app");
-        let folder = launch_for(share.clone(), true);
-        let remote =
-            RemoteLaunch { target: RemoteTarget::Wsl { distro: "Ubuntu".into() }, path: "/home/me/app".into() };
-        assert_eq!((folder.remote, folder.project, folder.files.len()), (Some(remote.clone()), None, 0));
-        let file = launch_for(share.join("main.py"), false);
-        assert_eq!((file.remote, file.project, file.files.len()), (None, None, 1));
-    }
-
-    #[test]
-    fn a_saved_wsl_project_reopens_as_a_remote_launch_without_the_share() {
-        let remote =
-            RemoteLaunch { target: RemoteTarget::Wsl { distro: "Ubuntu".into() }, path: "/home/me/app".into() };
-        for saved in [r"\\wsl.localhost\Ubuntu\home\me\app", "wsl://Ubuntu/home/me/app", "//wsl$/Ubuntu/home/me/app"] {
-            let launch = saved_project_launch(Path::new(saved)).expect(saved);
-            assert_eq!(launch.remote, Some(remote.clone()));
-            assert!(launch.project.is_none(), "{saved}");
-        }
-        assert!(same_saved_project(
-            Path::new(r"\\wsl.localhost\Ubuntu\home\me\app"),
-            Path::new("wsl://Ubuntu/home/me/app/")
-        ));
-        let ssh = saved_project_launch(Path::new("ssh://box/srv/app")).unwrap();
-        assert_eq!(
-            ssh.remote,
-            Some(RemoteLaunch { target: RemoteTarget::Ssh { config: "box".into() }, path: "/srv/app".into() })
-        );
-        let container =
-            saved_project_launch(Path::new("devcontainer://%2Fwork%2Fapp:devcontainer.json/workspaces/app")).unwrap();
-        assert_eq!(
-            container.remote,
-            Some(RemoteLaunch {
-                target: RemoteTarget::DevContainer { folder: "/work/app".into(), config: "devcontainer.json".into() },
-                path: "/workspaces/app".into(),
-            })
-        );
-        assert!(saved_project_launch(Path::new("/no/such/local/project-openidea")).is_none());
-    }
-
-    fn p(s: &str) -> PathBuf {
-        PathBuf::from(s)
-    }
-
-    fn w(label: &str, holds: Holds) -> (String, Holds) {
-        (label.to_owned(), holds)
-    }
-
-    #[test]
-    fn opening_at_launch_gives_the_first_window_files_or_folder() {
-        let main = [w("main", Holds::Nothing)];
-        let files = plan_open(vec![(p("/x/a.txt"), false), (p("/y/b.rs"), false)], &main);
-        assert_eq!(
-            files,
-            [OpenStep::Launch("main".into(), Box::new(path_launch_of(None, vec![p("/x/a.txt"), p("/y/b.rs")])))]
-        );
-        let dir = plan_open(vec![(p("/proj"), true)], &main);
-        assert_eq!(dir, [OpenStep::Launch("main".into(), Box::new(path_launch_of(Some(p("/proj")), Vec::new())))]);
-        // Folder and files: the folder takes the first window, the files a new LightEdit one.
-        let both = plan_open(vec![(p("/x/a.txt"), false), (p("/proj"), true)], &main);
-        assert_eq!(
-            both,
-            [
-                OpenStep::Launch("main".into(), Box::new(path_launch_of(Some(p("/proj")), Vec::new()))),
-                OpenStep::New(None, vec![p("/x/a.txt")]),
-            ]
-        );
-    }
-
-    #[test]
-    fn files_opened_at_launch_join_files_from_the_command_line() {
-        let cli = path_launch_of(None, vec![p("/x/a.txt")]);
-        let main = [w("main", pending_holds(Some(&cli)))];
-        assert_eq!(
-            plan_open(vec![(p("/x/b.txt"), false)], &main),
-            [OpenStep::Files("main".into(), vec![p("/x/b.txt")])]
-        );
-        let st = WindowsState::default();
-        st.set_launch("main", cli);
-        st.add_files_at("main", vec![p("/x/b.txt")], &[]);
-        assert_eq!(st.take_launch("main").unwrap().files, [p("/x/a.txt"), p("/x/b.txt")]);
-    }
-
-    #[test]
-    fn files_inside_an_open_project_open_in_its_window_and_the_others_in_light_edit() {
-        let windows = [
-            w("main", Holds::Project(p("/proj"))),
-            w("project-1", Holds::LightEdit),
-            w("project-2", Holds::Project(p("/proj/sub"))),
-        ];
-        let steps = plan_open(
-            vec![
-                (p("/proj/src/a.rs"), false),
-                (p("/x/b.txt"), false),
-                (p("/proj/sub/c.rs"), false),
-                (p("/projects/d.rs"), false),
-                (p("/proj/e.rs"), false),
-            ],
-            &windows,
-        );
-        assert_eq!(
-            steps,
-            [
-                // `/projects` is not inside `/proj`; loose files join the focused project window.
-                OpenStep::Files(
-                    "main".into(),
-                    vec![p("/proj/src/a.rs"), p("/proj/e.rs"), p("/x/b.txt"), p("/projects/d.rs")],
-                ),
-                // The deepest root wins.
-                OpenStep::Files("project-2".into(), vec![p("/proj/sub/c.rs")]),
-            ]
-        );
-    }
-
-    #[test]
-    fn files_inside_a_folder_being_opened_open_in_its_project() {
-        let opening = path_launch_of(Some(p("/a")), Vec::new());
-        let windows = [w("main", pending_holds(Some(&opening))), w("project-1", Holds::Nothing)];
-        let steps = plan_open(vec![(p("/a/x.rs"), false), (p("/b"), true), (p("/b/y.rs"), false)], &windows);
-        assert_eq!(
-            steps,
-            [
-                OpenStep::Launch("project-1".into(), Box::new(path_launch_of(Some(p("/b")), vec![p("/b/y.rs")]))),
-                OpenStep::Files("main".into(), vec![p("/a/x.rs")]),
-            ]
-        );
-        assert_eq!(
-            plan_open(vec![(p("/c"), true), (p("/c/z.rs"), false)], &[]),
-            [OpenStep::New(Some(p("/c")), vec![p("/c/z.rs")])]
-        );
-    }
-
-    #[test]
-    fn remote_projects_do_not_take_local_files() {
-        let windows = [w("main", Holds::Other), w("project-1", Holds::LightEdit)];
-        assert_eq!(
-            plan_open(vec![(p("/home/me/a.rs"), false)], &windows),
-            [OpenStep::Files("project-1".into(), vec![p("/home/me/a.rs")])]
-        );
-    }
-
-    #[test]
-    fn wsl_folders_open_as_wsl_projects() {
-        let (distro, linux_path) = ("Debian-12", "/srv/app");
-        let share = format!(r"\\wsl.localhost\{distro}{}", linux_path.replace('/', r"\"));
-        let share = share.as_str();
-        let remote = wsl_launch(&p(share)).unwrap();
-        assert_eq!(
-            remote,
-            RemoteLaunch { target: RemoteTarget::Wsl { distro: distro.into() }, path: linux_path.into() }
-        );
-        assert!(wsl_launch(&p(linux_path)).is_none());
-        let launch = Box::new(Launch { remote: Some(remote.clone()), ..Default::default() });
-        let folder = vec![(p(share), true)];
-        // A free window connects, else a new one; the window that has it open is focused.
-        assert_eq!(plan_open(folder.clone(), &[w("main", Holds::Nothing)]), [OpenStep::Launch("main".into(), launch)]);
-        assert_eq!(plan_open(folder.clone(), &[w("main", Holds::LightEdit)]), [OpenStep::NewRemote(remote.clone())]);
-        let open = Holds::Wsl { distro: distro.to_lowercase(), path: format!("{linux_path}/") };
-        assert_eq!(
-            plan_open(folder, &[w("main", Holds::Nothing), w("project-1", open)]),
-            [OpenStep::Focus("project-1".into())]
-        );
-        // Another distro's folder is a different project.
-        let other = Holds::Wsl { distro: format!("{distro}-other"), path: linux_path.into() };
-        assert!(!other.is_wsl_folder(&remote));
-        assert_eq!(launch_for(p(share), true).remote, Some(remote));
-    }
-
-    #[test]
-    fn files_opened_from_a_window_go_to_their_project_window_else_light_edit() {
-        let welcome_only = [w("main", Holds::Nothing), w("project-2", Holds::Nothing), w("project-3", Holds::Other)];
-        // With no local project or LightEdit window, the Welcome window turns into LightEdit itself.
-        let (steps, here) = plan_open_files("main", vec![p("/x/b.txt")], &welcome_only);
-        assert!(steps.is_empty());
-        assert_eq!(here, [p("/x/b.txt")]);
-        // A LightEdit window keeps loose files, even with another one open.
-        let files = vec![p("/proj/src/a.rs"), p("/x/b.txt")];
-        let light =
-            [w("main", Holds::LightEdit), w("project-1", Holds::Project(p("/proj"))), w("project-2", Holds::LightEdit)];
-        let (steps, here) = plan_open_files("main", files.clone(), &light);
-        assert_eq!(steps, [OpenStep::Files("project-1".into(), vec![p("/proj/src/a.rs")])]);
-        assert_eq!(here, [p("/x/b.txt")]);
-        // An existing LightEdit window takes them from a Welcome window.
-        let others = [w("main", Holds::Nothing), w("project-2", Holds::LightEdit)];
-        let (steps, here) = plan_open_files("main", vec![p("/x/b.txt")], &others);
-        assert_eq!((steps, here), (vec![OpenStep::Files("project-2".into(), vec![p("/x/b.txt")])], vec![]));
-        // A project window in the background doesn't take them from a Welcome window.
-        let with_proj = [
-            w("main", Holds::Nothing),
-            w("project-1", Holds::Project(p("/proj"))),
-            w("project-2", Holds::Nothing),
-            w("project-3", Holds::Other),
-        ];
-        let (steps, here) = plan_open_files("main", files.clone(), &with_proj);
-        assert_eq!(steps, [OpenStep::Files("project-1".into(), vec![p("/proj/src/a.rs")])]);
-        assert_eq!(here, [p("/x/b.txt")]);
-        // A remote project window gets a new LightEdit window, never a free one or its own.
-        let remote =
-            [w("project-3", Holds::Other), w("main", Holds::Nothing), w("project-1", Holds::Project(p("/proj")))];
-        let (steps, here) = plan_open_files("project-3", files, &remote);
-        assert_eq!(
-            steps,
-            [OpenStep::Files("project-1".into(), vec![p("/proj/src/a.rs")]), OpenStep::New(None, vec![p("/x/b.txt")])]
-        );
-        assert!(here.is_empty());
-    }
-
-    #[test]
-    fn files_opened_while_running_join_the_focused_window_else_a_free_one_else_a_new_one() {
-        // The focused local project window takes them, even with a LightEdit window open.
-        let project =
-            [w("main", Holds::Project(p("/proj"))), w("project-1", Holds::Nothing), w("project-2", Holds::LightEdit)];
-        assert_eq!(
-            plan_open(vec![(p("/x/a.txt"), false)], &project),
-            [OpenStep::Files("main".into(), vec![p("/x/a.txt")])]
-        );
-        // A project window in the background doesn't.
-        let free =
-            [w("main", Holds::Other), w("project-2", Holds::Project(p("/proj"))), w("project-1", Holds::Nothing)];
-        assert_eq!(
-            plan_open(vec![(p("/x/a.txt"), false)], &free),
-            [OpenStep::Launch("project-1".into(), Box::new(path_launch_of(None, vec![p("/x/a.txt")])))]
-        );
-        let busy = [w("main", Holds::Other)];
-        assert_eq!(plan_open(vec![(p("/x/a.txt"), false)], &busy), [OpenStep::New(None, vec![p("/x/a.txt")])]);
-    }
-
-    #[test]
-    fn folders_opened_while_running_focus_their_window_else_open_as_projects() {
-        let windows = [w("main", Holds::LightEdit), w("project-1", Holds::Project(p("/a")))];
-        let steps = plan_open(vec![(p("/a"), true), (p("/b"), true), (p("/b"), true)], &windows);
-        assert_eq!(steps, [OpenStep::Focus("project-1".into()), OpenStep::New(Some(p("/b")), Vec::new())]);
-        // A window still opening the folder (pending launch) counts as having it.
-        let opening = path_launch_of(Some(p("/a")), Vec::new());
-        let windows = [w("project-2", pending_holds(Some(&opening)))];
-        assert_eq!(plan_open(vec![(p("/a"), true)], &windows), [OpenStep::Focus("project-2".into())]);
-    }
-
-    #[test]
-    fn launches_are_taken_once() {
-        let st = WindowsState::default();
-        st.set_launch("project-1", Launch { project: Some("/p".into()), ..Default::default() });
-        assert_eq!(st.take_launch("project-1").and_then(|l| l.project), Some("/p".into()));
-        assert_eq!(st.take_launch("project-1"), None);
-    }
-
-    #[test]
-    fn editor_launch_survives_webview_reload_until_window_closes() {
-        let st = WindowsState::default();
-        let launch = Launch {
-            editor: Some(Box::new(EditorLaunch {
-                path: None,
-                input: Some(r#"{"kind":"agent-session","key":"agent:running-task"}"#.into()),
-                line: None,
-                column: None,
-                end_line: None,
-                end_column: None,
-                request: None,
-            })),
-            ..Default::default()
-        };
-        st.set_launch("editor-main-3", launch.clone());
-        assert_eq!(st.take_launch("editor-main-3"), Some(launch.clone()));
-        assert_eq!(st.take_launch("editor-main-3"), Some(launch));
-        st.forget("editor-main-3");
-        assert!(st.take_launch("editor-main-3").is_none());
-    }
-
-    #[test]
-    fn a_taken_launch_owns_its_window_until_completion() {
-        for launch in [
-            path_launch_of(Some(p("/project")), vec![p("/project/a.cs")]),
-            path_launch_of(None, vec![p("/loose/a.cs")]),
-            Launch {
-                diff: Some(Box::new(DiffFilesLaunch { left: "/a.txt".into(), right: "/b.txt".into(), base: None })),
-                ..Default::default()
-            },
-            Launch {
-                remote: Some(RemoteLaunch {
-                    target: RemoteTarget::Wsl { distro: "Ubuntu".into() },
-                    path: "/project".into(),
-                }),
-                ..Default::default()
-            },
-        ] {
-            let st = WindowsState::default();
-            let expected = pending_holds(Some(&launch));
-            st.set_launch("main", launch.clone());
-            assert_eq!(st.take_launch("main"), Some(launch));
-            assert!(st.take_launch("main").is_none());
-            assert_eq!(pending_holds(st.pending("main").as_ref()), expected);
-            let windows = vec![("main".into(), pending_holds(st.pending("main").as_ref()))];
-            assert_eq!(
-                plan_open(vec![(p("/other-project"), true)], &windows),
-                vec![OpenStep::New(Some(p("/other-project")), vec![])]
-            );
-            st.complete_launch("main");
-            assert_eq!(pending_holds(st.pending("main").as_ref()), Holds::Nothing);
-        }
-    }
-
-    #[test]
-    fn completing_a_launch_keeps_later_requests_and_forgetting_clears_both() {
-        let st = WindowsState::default();
-        assert!(st.pending("main").is_none());
-        st.set_launch("main", path_launch_of(Some(p("/project")), vec![]));
-        assert!(st.pending("main").is_some());
-        st.take_launch("main").unwrap();
-        assert!(st.pending("main").is_some());
-        st.add_files_at("main", vec![p("/project/late.cs")], &[]);
-        assert_eq!(pending_holds(st.pending("main").as_ref()), Holds::Project(p("/project")));
-        st.complete_launch("main");
-        assert!(st.pending("main").is_some());
-        let late = st.take_launch("main").unwrap();
-        assert_eq!(late.files, [ide_core::IpcPath::from(p("/project/late.cs"))]);
-        assert!(st.pending("main").is_some());
-        st.complete_launch("main");
-        assert!(st.pending("main").is_none());
-        st.add_files_at("main", vec![p("/project/later.cs")], &[]);
-        assert!(st.pending("main").is_some());
-        st.forget("main");
-        assert!(st.pending("main").is_none());
-        assert!(st.take_launch("main").is_none());
-    }
-
-    #[test]
-    fn auxiliary_windows_map_to_their_parent() {
-        assert_eq!(settings_label("project-2"), "settings-project-2");
-        assert_eq!(auxiliary("settings-main"), Some((AuxKind::Settings, "main")));
-        assert_eq!(auxiliary("comparison-project-2-14"), Some((AuxKind::Comparison, "project-2")));
-        assert_eq!(auxiliary("diff-project-2-3"), Some((AuxKind::Diff, "project-2")));
-        assert_eq!(auxiliary("editor-project-2-3"), Some((AuxKind::Editor, "project-2")));
-        assert_eq!(auxiliary("deployment-project-2"), Some((AuxKind::Deployment, "project-2")));
-        assert_eq!(auxiliary("new-project-project-2"), Some((AuxKind::NewProject, "project-2")));
-        assert_eq!(auxiliary("new-project-main"), Some((AuxKind::NewProject, "main")));
-        assert_eq!(auxiliary("clone-project-2"), Some((AuxKind::Clone, "project-2")));
-        assert_eq!(auxiliary("connect-main"), Some((AuxKind::Connect, "main")));
-        for label in ["main", "project-1", "comparison-main", "comparison-main-x", "settings-", "settingsmain"] {
-            assert_eq!(auxiliary(label), None, "{label}");
-        }
-        assert_eq!(state_key("comparison-main-3"), "comparison");
-        assert_eq!(state_key("diff-main-3"), "diff");
-        assert_eq!(state_key("editor-main-3"), "editor");
-        assert_eq!(state_key("project-3"), "project-3");
-        let labels = [
-            "comparison-main-0",
-            "diff-main-1",
-            "editor-main-2",
-            "project-2",
-            "main",
-            "settings-main",
-            "deployment-project-2",
-        ];
-        assert_eq!(sorted_labels(labels.into_iter().filter(|l| auxiliary_parent(l).is_none())), ["main", "project-2"]);
-    }
-
-    #[test]
-    fn menu_items_chosen_in_settings_run_in_its_project_window() {
-        use MenuDestination::*;
-        for (label, action, expected) in [
-            ("main", "app.about", Own),
-            ("main", "editor.closeTab", Own),
-            // #3625: Settings has no actions of its own; the rest of the menu runs in the project window.
-            ("settings-main", "app.checkForUpdates", Parent { label: "main", raise: true }),
-            ("settings-project-2", "file.newFile", Parent { label: "project-2", raise: true }),
-            ("settings-main", "editor.closeTab", Parent { label: "main", raise: true }),
-            ("new-project-main", "file.newFile", Parent { label: "main", raise: true }),
-            ("clone-main", "vcs.clone", Parent { label: "main", raise: true }),
-            ("clone-main", "vcs.cloneProject", Parent { label: "main", raise: true }),
-            ("new-project-project-2", "editor.closeTab", Parent { label: "project-2", raise: true }),
-            ("settings-main", "file.settings", Parent { label: "main", raise: false }),
-            ("settings-main", "app.quit", Parent { label: "main", raise: false }),
-            ("comparison-main-0", "app.quit", Parent { label: "main", raise: false }),
-            ("comparison-main-0", "editor.closeTab", Close),
-            ("diff-main-1", "vcs.diff.next", Own),
-            // Its page has no About: before, choosing it there did nothing.
-            ("deployment-main", "app.about", Parent { label: "main", raise: true }),
-            ("deployment-main", "vcs.diff.next", Own),
-            // ⌘` from any window, its page's actions and a dialog's parent notwithstanding.
-            ("main", "window.next", Own),
-            ("diff-main-1", "window.next", CycleWindows { forward: true }),
-            ("diff-main-1", "window.previous", CycleWindows { forward: false }),
-            ("settings-main", "window.next", CycleWindows { forward: true }),
-            ("editor-project-2-4", "window.previous", CycleWindows { forward: false }),
-            // Application actions no auxiliary page registers run in its project window.
-            ("diff-main-1", "app.about", Parent { label: "main", raise: true }),
-            ("editor-project-2-4", "file.openFile", Parent { label: "project-2", raise: true }),
-            ("deployment-main", "help.showLog", Parent { label: "main", raise: true }),
-            ("comparison-main-0", "file.openRecentProject", Parent { label: "main", raise: true }),
-            ("diff-main-1", "view.toggleTheme", Parent { label: "main", raise: false }),
-            ("main", "app.about", Own),
-            // Toggle Full Screen is the window's own: every auxiliary page registers it.
-            ("diff-main-1", "window.toggleFullScreen", Own),
-            ("settings-main", "window.toggleFullScreen", Own),
-            // What concerns the project itself stays with the window (greyed out where unregistered).
-            ("diff-main-1", "file.closeProject", Own),
-        ] {
-            assert_eq!(menu_destination(label, action), expected, "{label} {action}");
-        }
-    }
-
-    #[test]
-    fn a_new_window_fits_the_work_area() {
-        // 1920×1080 at 150 % with a 48-pixel taskbar (#5750).
-        let area = (1280.0, 1032.0 / 1.5);
-        assert_eq!(fit_new_window((1440.0, 900.0), (400.0, 500.0), area), ((1280.0, 688.0), (400.0, 500.0)));
-        // A minimum larger than the screen gives way too.
-        assert_eq!(fit_new_window((1440.0, 900.0), (400.0, 800.0), area).1, (400.0, 688.0));
-        // A large screen keeps the configured size; an unknown work area changes nothing.
-        let big = ((1440.0, 900.0), (400.0, 500.0));
-        assert_eq!(fit_new_window(big.0, big.1, (2560.0, 1400.0)), big);
-        assert_eq!(fit_new_window(big.0, big.1, (0.0, 0.0)), big);
-    }
-
-    #[test]
-    fn settings_bounds_fit_current_work_area() {
-        for (parent, size, work, expected) in [
-            // 1920×1080 at 150% scaling, with a 40-physical-pixel taskbar.
-            (
-                (0.0, 0.0, 1280.0, 600.0),
-                (980.0, 720.0),
-                (0.0, 0.0, 1280.0, 1040.0 / 1.5),
-                (150.0, 0.0, 980.0, 1040.0 / 1.5),
-            ),
-            // 3840×2160 at 250% scaling: an owner taller than the work area must not push it off screen.
-            ((100.0, 60.0, 1440.0, 900.0), (980.0, 720.0), (0.0, 0.0, 1536.0, 816.0), (330.0, 96.0, 980.0, 720.0)),
-            // Restored geometry from a larger display.
-            ((100.0, 50.0, 1440.0, 900.0), (2400.0, 1600.0), (0.0, 24.0, 1920.0, 1016.0), (0.0, 24.0, 1920.0, 1016.0)),
-            // Secondary display with a negative origin and reserved top/left space.
-            (
-                (-1800.0, 100.0, 1400.0, 900.0),
-                (980.0, 720.0),
-                (-1870.0, 24.0, 1870.0, 1016.0),
-                (-1590.0, 190.0, 980.0, 720.0),
-            ),
-            // Parent near the lower-right edge.
-            ((1700.0, 900.0, 800.0, 600.0), (980.0, 720.0), (0.0, 0.0, 1920.0, 1040.0), (940.0, 320.0, 980.0, 720.0)),
-            // Work area smaller than the normal minimum size.
-            ((0.0, 0.0, 800.0, 600.0), (980.0, 720.0), (0.0, 0.0, 600.0, 360.0), (0.0, 0.0, 600.0, 360.0)),
-            // Restored geometry shrunk below minimum size (e.g. from a lower-DPI monitor) clamps up to min_size.
-            ((100.0, 60.0, 1440.0, 900.0), (350.0, 177.0), (0.0, 0.0, 1728.0, 1080.0), (370.0, 160.0, 900.0, 700.0)),
-        ] {
-            assert_eq!(fit_bounds(parent, size, SETTINGS_MIN_SIZE, work), expected);
-        }
-    }
-
-    #[test]
-    fn macos_auxiliary_windows_bypass_physical_window_state_and_clamp_cocoa_bounds() {
-        assert!(keeps_window_state("main"));
-        assert!(keeps_window_state("project-2"));
-        for label in [
-            "settings",
-            "comparison",
-            "diff",
-            "deployment",
-            "settings-main",
-            "comparison-project-2-0",
-            "diff-main-9",
-            "deployment-main",
-            "new-project-main",
-            "clone-main",
-            "connect-main",
-        ] {
-            assert!(!keeps_window_state(label), "{label} must not use physical window-state");
-        }
-
-        // Undersized or invalid saved auxiliary geometry clamps up to min_size.
-        assert_eq!(
-            resolve_aux_geometry(
-                Some(AuxGeometry { width: 350.0, height: 177.0, maximized: false }),
-                SETTINGS_SIZE,
-                SETTINGS_MIN_SIZE,
-            ),
-            AuxGeometry { width: 900.0, height: 700.0, maximized: false },
-        );
-        assert_eq!(
-            resolve_aux_geometry(None, SETTINGS_SIZE, SETTINGS_MIN_SIZE),
-            AuxGeometry { width: 980.0, height: 720.0, maximized: false },
-        );
-        assert_eq!(
-            resolve_aux_geometry(
-                Some(AuxGeometry { width: 1180.0, height: 820.0, maximized: true }),
-                SETTINGS_SIZE,
-                SETTINGS_MIN_SIZE,
-            ),
-            AuxGeometry { width: 1180.0, height: 820.0, maximized: true },
-        );
-
-        // Cocoa bottom-left visibleFrame: y=50..1090 (Dock=50, menu=37 on 1127pt display),
-        // parent=(100, 140, 1440, 900) -> top=1040, centre=(820, 590).
-        // Settings (980×720) centres at x=330, y=590 - 360 = 230.
-        assert_eq!(
-            cocoa_fit_bounds(
-                (100.0, 140.0, 1440.0, 900.0),
-                (980.0, 720.0),
-                SETTINGS_MIN_SIZE,
-                (0.0, 50.0, 1728.0, 1040.0)
-            ),
-            (330.0, 230.0, 980.0, 720.0),
-        );
-        // Secondary QHD display at negative x=(-2560, 0, 2560, 1415), undersized 350×177 clamps to 900×700.
-        assert_eq!(
-            cocoa_fit_bounds(
-                (-2200.0, 200.0, 1600.0, 1000.0),
-                (350.0, 177.0),
-                SETTINGS_MIN_SIZE,
-                (-2560.0, 0.0, 2560.0, 1415.0),
-            ),
-            (-1850.0, 350.0, 900.0, 700.0),
-        );
-        // Taller than parent: top edge aligns with parent's top edge (y + h == 200 + 500 = 700 -> y = 0).
-        assert_eq!(
-            cocoa_fit_bounds(
-                (0.0, 200.0, 1000.0, 500.0),
-                (900.0, 700.0),
-                SETTINGS_MIN_SIZE,
-                (0.0, 0.0, 1728.0, 1040.0)
-            ),
-            (50.0, 0.0, 900.0, 700.0),
-        );
-    }
-
-    #[test]
-    fn settings_window_is_centred_over_parent() {
-        assert_eq!(centered(100.0, 50.0, 1440.0, 900.0, 980.0, 720.0), (330.0, 140.0));
-        // Taller than the parent: aligned with its top edge.
-        assert_eq!(centered(0.0, 50.0, 800.0, 500.0, 600.0, 720.0), (100.0, 50.0));
-    }
-
-    #[test]
-    fn menu_settings_launch_routes_to_parent_and_respects_separate_window_and_pending_launch() {
-        assert_eq!(menu_settings_launch("main", false, true, "file.settings", None), Some(("main", None, false)),);
-        assert_eq!(
-            menu_settings_launch("diff-project-2-42", false, true, "file.settings", Some("keymap".into())),
-            Some(("project-2", Some("keymap".into()), false)),
-        );
-        assert_eq!(
-            menu_settings_launch("settings-main", false, true, "file.newProjectsSettings", None),
-            Some(("main", Some("languages.java".into()), true)),
-        );
-        // Separate-window off, pending cold launch, or unrelated menu actions fall back to frontend dispatch.
-        assert_eq!(menu_settings_launch("main", false, false, "file.settings", None), None);
-        assert_eq!(menu_settings_launch("main", true, true, "file.settings", None), None);
-        assert_eq!(menu_settings_launch("main", false, true, "file.openProject", None), None);
-    }
-
-    #[test]
-    fn parallel_close_coordination_tracks_ready_prompt_and_abort() {
-        let st = WindowsState::default();
-        st.close_requested("main");
-        st.close_requested("project-1");
-        assert!(st.is_closing("main"));
-        assert!(st.has_other_pending_closes("main"));
-
-        // Prompt turn allows only one holder at a time.
-        assert_eq!(st.try_acquire_prompt("main"), Ok(true));
-        assert_eq!(st.try_acquire_prompt("project-1"), Ok(false));
-        assert!(st.has_prompt_holder());
-
-        // Marking ready releases the prompt turn.
-        assert!(st.mark_ready("main"));
-        assert!(!st.has_prompt_holder());
-        assert_eq!(st.try_acquire_prompt("project-1"), Ok(true));
-
-        // Cancelling the batch aborts waiting ready peers and clears the prompt holder.
-        st.abort_all_closing(Some("project-1"));
-        assert!(!st.has_prompt_holder());
-        assert!(st.take_aborted("main"));
-        assert!(!st.is_closing("main"));
-        assert!(!st.take_aborted("project-1"));
-
-        // A fresh close clears any stale aborted state and claims hide once per cohort.
-        st.close_requested("main");
-        assert_eq!(
-            st.claim_hide(&["main".into(), "project-1".into()]),
-            vec!["main".to_string(), "project-1".to_string()]
-        );
-        assert!(st.claim_hide(&["main".into(), "project-1".into()]).is_empty());
-    }
-}

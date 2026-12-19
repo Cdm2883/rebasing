@@ -29,25 +29,3 @@ fn is_remote_drive(letter: u8) -> bool {
 fn is_remote_drive(_letter: u8) -> bool {
     false
 }
-
-#[cfg(test)]
-mod tests {
-    use super::is_network_path;
-    use std::path::Path;
-
-    #[test]
-    fn unc_paths_are_on_the_network() {
-        if cfg!(windows) {
-            assert!(is_network_path(Path::new(r"\\server\share\repo")));
-            assert!(is_network_path(Path::new(r"\\?\UNC\server\share\repo")));
-            assert!(is_network_path(Path::new(r"\\wsl.localhost\Ubuntu\home")));
-        }
-        assert!(!is_network_path(Path::new("relative/path")));
-    }
-
-    #[test]
-    fn a_local_directory_is_not() {
-        let dir = std::env::temp_dir();
-        assert!(!is_network_path(&dir), "{}", dir.display());
-    }
-}

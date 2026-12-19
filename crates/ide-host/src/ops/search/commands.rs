@@ -83,18 +83,16 @@ pub async fn replace_in_files(
     let project = host.project(window)?;
     let cancel = host.begin_request(request);
     let events = on_event.clone();
-    let syntax = host.syntax();
     let summary = tokio::task::spawn_blocking(move || {
-        let targets = if all_in_scope { scope_targets(&project, &syntax, &query, targets, &cancel)? } else { targets };
+        let targets = if all_in_scope { scope_targets(&project, &query, targets, &cancel)? } else { targets };
         let host = DocumentsHost(&project.documents);
-        let literals = |path: &Path, text: &str| super::literals_of(&project, &syntax, path, text);
         ide_search::replace_files_in_context(
             &host,
             &query,
             &replacement,
             preserve_case,
             &targets,
-            Some(&literals),
+            None,
             &cancel,
             &|e| {
                 let _ = events.send(e);
@@ -113,7 +111,6 @@ pub async fn replace_in_files(
 /// keeping the `skip` positions `listed` gives it.
 fn scope_targets(
     project: &crate::project::Project,
-    syntax: &ide_language::Syntax,
     query: &SearchQuery,
     listed: Vec<ReplaceTarget>,
     cancel: &ide_core::CancellationToken,
@@ -122,7 +119,7 @@ fn scope_targets(
     query.max_matches = u32::MAX;
     query.exclude.extend(project.search_excludes_for(&project.root, &query.scope));
     let found = std::sync::Mutex::new(Vec::new());
-    super::search_project(project, syntax, &query, cancel, &|file| found.lock().unwrap().push(file.path))?;
+    super::search_project(project, &query, cancel, &|file| found.lock().unwrap().push(file.path))?;
     let mut skip: std::collections::HashMap<_, _> = listed.into_iter().map(|t| (t.path, t.skip)).collect();
     let mut paths = found.into_inner().unwrap();
     paths.sort();

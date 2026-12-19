@@ -40,7 +40,7 @@ async function flush() {
   const gen = epoch;
   let ok = false;
   try {
-    const kinds = await call(commands.jvmClassKinds(batch));
+    const kinds: ClassKind[] = [];
     if (gen !== epoch) return;
     const next = new Map(cache.getState().kinds);
     for (let i = 0; i < batch.length; i++) next.set(batch[i]!, kinds[i] ?? null);

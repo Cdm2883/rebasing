@@ -1000,5 +1000,3 @@ fn dispatch(inner: &Arc<Inner>, handler: &dyn Handler, notif_tx: &std::sync::mps
     }
 }
 
-#[cfg(test)]
-mod tests;

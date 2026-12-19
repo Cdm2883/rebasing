@@ -190,11 +190,9 @@ import {
   refreshNow,
   repoOf,
   useAnyGit,
-  usePerforce,
   useVcs,
   vcsKindOf,
 } from "./store";
-import { svnIgnoreSubmenuItems } from "./svnWcOps";
 import { useCommitTargetsGit } from "./commitSelection";
 import { RepoColor } from "./RepoColor";
 import { StashesPanel } from "./StashesPanel";
@@ -565,8 +563,7 @@ export function nodeMenu(
   }
   const untracked = files.filter((f) => f.unstaged === "untracked");
   const toIgnore = ignoreTargets(nodes, repos);
-  const svnToIgnore = toIgnore.filter((p) => vcsKindOf(repoOf(p)) === "subversion");
-  const gitToIgnore = toIgnore.filter((p) => vcsKindOf(repoOf(p)) !== "subversion");
+  const gitToIgnore = toIgnore;
   const conflicted = files.filter((f) => f.unstaged === "conflicted");
   // Grouping by staging state without the staging area still separates an Unstaged Changes row
   // from a Staged Changes one; only the former rolls back its working side (#11265).
@@ -642,14 +639,6 @@ export function nodeMenu(
               { kind: "action" as const, action: "vcs.ignoreShared", arg: gitToIgnore, label: ".gitignore" },
               { kind: "action" as const, action: "vcs.ignoreLocal", arg: gitToIgnore, label: ".git/info/exclude" },
             ],
-          },
-        ]
-      : []),
-    ...(svnToIgnore.length
-      ? [
-          {
-            label: "Ignore in Subversion (svn:ignore)",
-            submenu: svnIgnoreSubmenuItems(svnToIgnore),
           },
         ]
       : []),
@@ -2081,8 +2070,7 @@ function CommitMessageActions() {
 }
 
 /** Label of the Commit button. */
-export function commitLabel(amend: boolean, problems: boolean, all = false, perforce = false): string {
-  if (perforce) return problems ? "Submit Anyway" : "Submit";
+export function commitLabel(amend: boolean, problems: boolean, all = false): string {
   return problems ? "Commit Anyway" : amend ? "Amend Commit" : all ? "Commit All" : "Commit";
 }
 
@@ -2092,7 +2080,6 @@ export const commitAndPushLabel = (amend: boolean) => (amend ? "Amend and Push�
 /** The message and the Commit buttons of the Commit tool window. */
 function CommitPanel({ included }: { included: number }) {
   const git = useCommitTargetsGit();
-  const perforce = usePerforce();
   const amend = useCommit((s) => s.amend);
   const author = useCommit((s) => s.author.trim());
   const authorDate = useCommit((s) => s.authorDate);
@@ -2152,7 +2139,7 @@ function CommitPanel({ included }: { included: number }) {
       )}
       <div className={styles.commitActions}>
         <Button variant="primary" disabled={!canCommit} onClick={() => void runner.run(false)} title="⌘↩">
-          <T>{commitLabel(amend, blocked, commitAll, perforce)}</T>
+          <T>{commitLabel(amend, blocked, commitAll)}</T>
         </Button>
         {fixup ? (
           <Button
@@ -2166,7 +2153,6 @@ function CommitPanel({ included }: { included: number }) {
             </span>
           </Button>
         ) : (
-          // A Subversion commit already is on the server: there is nothing to push.
           git && (
             <Button
               className={styles.pushButton}

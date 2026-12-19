@@ -61,19 +61,7 @@ export function showEditorContextMenu(slot: EditorSlot, e: MouseEvent): void {
   const hasSel = !view.state.selection.main.empty;
   const caretLine = view.state.doc.lineAt(view.state.selection.main.head).number - 1;
   const { first, last } = selectedLines(view.state);
-  const hoverItems: MenuItem[] = hoverActionsAt(slot.model.doc, caretLine).map(({ plugin, action }) => ({
-    label: action.label,
-    verbatim: true,
-    icon: "run",
-    run: () =>
-      void call(
-        commands.lspExecuteCommand(slot.model.doc, {
-          title: action.tooltip ?? action.label,
-          command: `openidea.plugin-language:${plugin}:${action.command}`,
-          arguments: [JSON.stringify(action.argument)],
-        }),
-      ).catch(console.warn),
-  }));
+  const hoverItems: MenuItem[] = [];
   const copyPasteSpecialItems = menuGroupItems("copyPasteSpecial", {
     paths: [slot.model.path],
     text: view.state.doc.toString(),
@@ -81,7 +69,6 @@ export function showEditorContextMenu(slot: EditorSlot, e: MouseEvent): void {
   });
   const items: MenuItem[] = [
     { kind: "action", action: "code.showIntentions", label: "Show Context Actions", icon: "bulb" },
-    ...(hoverItems.length ? ([{ kind: "separator" }, ...hoverItems] as MenuItem[]) : []),
     { kind: "separator" },
     // Like IDEA, Cut / Copy only with a selection.
     ...((hasSel

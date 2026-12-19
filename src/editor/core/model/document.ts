@@ -34,7 +34,6 @@ import {
   useEditorRegistry,
   type EditorDocContext,
 } from "@/editor/api";
-import { onPhoneReconnect, usePhoneRecovery } from "@/phone/session";
 import { isUntitledUri, isVirtualUri } from "@/platform/virtualDocs";
 import { DocSync, type Scheduler, frameScheduler } from "../sync/DocSync";
 import type { DocBackend, DocDirtyEvent, LanguageInfo } from "../backend";
@@ -559,8 +558,6 @@ export class DocModel {
     this.slots.add(slot);
     // An attachment can load and refresh the document before its first editor opens.
     if (this.meta.language === "go" && this.slots.size === 1 && !this.initialFolds) this.scheduleRefresh(0);
-    if (this.highlights?.counter === this.changeCounter)
-      slot.reconfigure([setSyntaxHighlights.of(this.highlights.value)]);
   }
 
   removeSlot(slot: EditorSlot) {
@@ -900,62 +897,13 @@ export class DocModel {
     if (this.closed || this.large) return;
     await this.sync.whenIdle();
     if (this.closed || this.large) return;
-    const counter = this.changeCounter;
-    const backend = this.manager.backend;
-    const [folds, outline, highlights] = await Promise.allSettled([
-      backend.folding(this.doc),
-      backend.outline(this.doc),
-      !this.desc || GRAMMAR_SUPPLEMENTED.has(this.meta.language) ? backend.highlights(this.doc) : null,
-      // Compact folds render the original statement with the Go syntax mode.
-      this.meta.language === "go" && !this.initialFolds ? this.loadLanguage() : null,
-    ]);
-    if (this.closed || this.large) return;
-    if (counter !== this.changeCounter) {
-      this.scheduleRefresh();
-      return;
-    }
-    if (folds.status === "fulfilled") {
-      for (const s of this.slots) s.reconfigure([setBackendFolds.of(folds.value)]);
-      if (!this.initialFolds && this.slots.size) {
-        this.initialFolds = true;
-        this.foldByDefault();
-      }
-    }
-    if (highlights.status === "fulfilled" && highlights.value) {
-      this.highlights = { counter, value: highlights.value };
-      for (const s of this.slots) s.reconfigure([setSyntaxHighlights.of(highlights.value)]);
-      if (highlights.value.data.length) this.highlightRetries = 0;
-      // A plugin language whose syntax provider did not answer yet (the plugin is not
-      // installed/usable, e.g. behind a cold start or a remote sync): the empty answer
-      // must not stick until the next edit, so re-ask a few times.
-      else if (!this.desc) this.scheduleHighlightsRetry();
-    }
-    if (outline.status === "fulfilled") {
-      useOutline.setState(this.perPath(outline.value));
-      const lines = methodLines(outline.value);
-      for (const s of this.slots) s.reconfigure([setMethodLines.of(lines)]);
-    }
+    // Compact folds render the original statement with the Go syntax mode.
+    if (this.meta.language === "go" && !this.initialFolds) await this.loadLanguage();
   }
 
-  /** Re-asks the backend for highlights when a plugin syntax provider missed the last ask. */
-  private scheduleHighlightsRetry() {
-    if (this.closed || this.highlightRetries >= HIGHLIGHTS_RETRY_MAX) return;
-    this.highlightRetries++;
-    clearTimeout(this.highlightsRetryTimer);
-    this.highlightsRetryTimer = setTimeout(() => void this.recheckHighlights(), HIGHLIGHTS_RETRY_DELAY);
-  }
 
-  /** Only the highlights ask, outside the debounced refresh: a provider that is installing answers late. */
-  private async recheckHighlights() {
-    if (this.closed) return;
-    const counter = this.changeCounter;
-    const value = await this.manager.backend.highlights(this.doc).catch(() => null);
-    if (this.closed || counter !== this.changeCounter || !value) return;
-    this.highlights = { counter, value };
-    for (const s of this.slots) s.reconfigure([setSyntaxHighlights.of(value)]);
-    if (value.data.length) this.highlightRetries = 0;
-    else this.scheduleHighlightsRetry();
-  }
+
+
 
   /** Code Folding › "Fold by default". */
   private foldByDefault() {
@@ -1001,10 +949,6 @@ export class DocModel {
       // `dirty` can lag behind the buffer: a dropped backend event or a reused model. Only a buffer
       // with nothing left to send is a real no-op — otherwise Ctrl+S would silently write nothing.
       if (this.closed || this.meta.readOnly || (!this.meta.dirty && this.sync.idle)) return;
-      if (usePhoneRecovery.getState().current) {
-        if (reason === "auto") return;
-        throw new Error(tx("Server disconnected"));
-      }
       const slot = this.primarySlot();
       if (reason === "explicit") {
         for (const p of _saveParticipants()) {
@@ -1049,10 +993,6 @@ export class DocModel {
         if (!synced) throw new Error(tx("Untitled files were not saved"));
         await this.manager.saveAs(this);
         return;
-      }
-      if (usePhoneRecovery.getState().current) {
-        if (reason === "auto") return;
-        throw new Error(tx("Server disconnected"));
       }
       const backend = this.manager.backend;
       const version = this.sync.serverVersion;
@@ -1181,12 +1121,6 @@ export class DocumentManager {
 
   start() {
     this.disposers.push(
-      onPhoneReconnect({
-        pause: () => {
-          for (const model of this.byId.values()) model.sync.pause();
-        },
-        resume: (signal) => this.resumeDocuments(signal),
-      }),
       this.workspaceHistory.start(),
       this.backend.onPatched((e) => this.deliver(e.doc, e.version, (m) => m.sync.remote(e))),
       this.backend.onLanguage?.((e) => this.modelsOf(e.doc).forEach((m) => m.setLanguage(e.language, e.uiMode))) ??

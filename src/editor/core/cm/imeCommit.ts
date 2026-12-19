@@ -1,9 +1,9 @@
 /**
- * Switching macOS Pinyin to English mid-composition commits the composition as displayed,
+***Switching macOS Pinyin to English mid-composition commits the composition as displayed,
  * with the spaces the IME shows between syllables (`ni hao` for `nihao`). The preedit is already
  * in the document by then, so the committed text is rewritten to the letters typed once
  * CodeMirror has read the commit. Candidate commits differ from the composition text and are
- * left alone; the terminal does the same in `features/terminal/imeInput.ts`.
+ * left alone.
  */
 import { EditorSelection } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";

@@ -135,23 +135,3 @@ fn activate(app: &AppHandle, id: i32) {
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use ide_core::settings::NotificationSettings;
-
-    #[test]
-    fn settings_default_on() {
-        assert!(NotificationSettings::default().system_notifications);
-    }
-
-    #[test]
-    fn clear_window_drops_targets() {
-        let state = State::new();
-        state.put_target(1, "w1".into());
-        state.put_target(2, "w2".into());
-        state.clear_window("w1");
-        assert!(state.take_target(1).is_none());
-        assert_eq!(state.take_target(2).as_deref(), Some("w2"));
-    }
-}

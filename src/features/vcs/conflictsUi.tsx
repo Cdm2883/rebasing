@@ -189,37 +189,11 @@ export async function acceptConflictSide(files: readonly string[], side: Conflic
   return accepted === true;
 }
 
-/** Property and tree conflicts of `path` in a working copy of another system than Git. */
-function useConflictDetails(path: string | undefined): ConflictDetail[] {
-  const [loaded, setLoaded] = useState<{ path: string; details: ConflictDetail[] }>();
-  const other = !!path && vcsKindOf(repoOf(path)) !== "git";
-  useEffect(() => {
-    if (!path || !other) return;
-    let current = true;
-    void call(commands.vcsConflictDetails(path)).then(
-      (details) => current && setLoaded({ path, details }),
-      () => current && setLoaded({ path, details: [] }),
-    );
-    return () => {
-      current = false;
-    };
-  }, [path, other]);
-  return other && loaded?.path === path ? loaded.details : [];
-}
-
 /** Resolves the conflicts of `files` with the working copy as it is. */
 async function markResolved(files: readonly string[]) {
   const paths = files.map(stripSlash);
   await runOp(tx`Mark ${baseName(paths[0]!)} resolved`, () => call(commands.vcsMarkResolved(paths)), {
     success: tx`${baseName(paths[0]!)} resolved`,
-  });
-}
-
-/** A tree conflict whose incoming change deleted the file: take the deletion. */
-async function acceptIncomingDelete(file: string) {
-  const path = stripSlash(file);
-  await runOp(tx`Accept deletion of ${baseName(path)}`, () => call(commands.svnAcceptIncomingDelete(path)), {
-    success: tx`${baseName(path)} resolved`,
   });
 }
 
@@ -278,11 +252,9 @@ function ConflictsDialog({
   const canAccept = conflicts.length > 0 && conflicts.length === selected.length;
   const canRestore = restore.length > 0 && restore.length === selected.length;
   const merge = selected.length === 1 ? conflicts[0] : undefined;
-  // A Subversion working copy also has property and tree conflicts, which no merge editor shows.
-  const details = useConflictDetails(merge?.path);
-  const other = details.filter((d) => d.kind !== "text");
-  const tree = other.find((d) => d.kind === "tree");
-  const mergeable = !!merge && (!other.length || details.some((d) => d.kind === "text"));
+  const other: ConflictDetail[] = [];
+  const tree: ConflictDetail | undefined = undefined;
+  const mergeable = !!merge;
   const stashDescription = stash ? `stash@{${stash.index}}: ${stashLabel(stash.message).text}` : null;
   const close = () => {
     onClose();
@@ -292,13 +264,7 @@ function ConflictsDialog({
     close();
     openMergeEditor(path);
   };
-  // A double click edits a text conflict; a working copy's tree or property conflict without
-  // one stays selected here, where its details and resolutions are shown.
   const activate = async (path: string) => {
-    if (vcsKindOf(repoOf(path)) !== "git") {
-      const found = await call(commands.vcsConflictDetails(path)).catch((): ConflictDetail[] => []);
-      if (found.length && !found.some((d) => d.kind === "text")) return;
-    }
     edit(path);
   };
   const pending = files.some((file) => !repo || repoOf(file.path) === repo);

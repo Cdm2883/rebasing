@@ -65,7 +65,6 @@ import {
   useVcsKind,
   vcsKindOf,
 } from "./store";
-import { vcsIcon } from "./vcsKind";
 import { useBranchWorktrees } from "./worktrees";
 import { BranchSync } from "./BranchSync";
 import { summarizeBranchSync, type BranchSyncSummary } from "./branchSyncState";
@@ -147,7 +146,7 @@ export function BranchWidget({ place = "toolbar" }: { place?: BranchWidgetPlace 
   const tooltip = [
     presented?.tooltip ?? "",
     repo ? tx`Repository: ${repo}` : "",
-    kind === "subversion" ? tx`Subversion: ${head}` : tx`Git branch: ${head}`,
+    tx`Git branch: ${head}`,
     branch.upstream ? tx`Tracking ${branch.upstream}` : "",
     destination && destination !== branch.upstream ? tx`Push destination: ${destination}` : "",
     count > 1 && !repo ? tx`In all ${count} repositories` : "",
@@ -1187,9 +1186,6 @@ function RepoRowView({
       return (
         <span className={styles.row} data-row-key={row.key}>
           <RepoSwatch slot={row.color} className={styles.repoColor} />
-          {vcsIcon(vcsKindOf(row.repo.root)) && (
-            <Icon name="subversion" size={14} className={styles.rowIcon} label={tx("Subversion")} />
-          )}
           <HighlightedText className={styles.label} text={row.repo.name} indices={row.matches} tone="accent" />
           {operation && <span className={styles.operation}>{operation}</span>}
           <span className={styles.repoHead}>{repoHeadLabel(row.repo)}</span>
