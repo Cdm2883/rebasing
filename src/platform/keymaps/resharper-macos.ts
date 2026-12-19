@@ -2,7 +2,7 @@
  * ReSharper preset for macOS, matching IDEA's and Rider's "ReSharper OSX" keymap, which builds on
  * the Visual Studio OSX one.
  * Source: JetBrains `resharper-keymap/resources/keymaps/ReSharper OSX.xml` (plugins/keymaps in intellij-community).
- * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an OpenIDEA counterpart keep
+ * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an Rebasing counterpart keep
  * the parent's keys.
  */
 import { visualStudioMacos } from "./visualstudio-macos";

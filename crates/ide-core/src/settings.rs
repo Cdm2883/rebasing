@@ -161,7 +161,7 @@ pub struct AgentSettings {
     #[serde(deserialize_with = "or_default")]
     #[specta(type = NetworkRetryWindow)]
     pub network_retry_window: NetworkRetryWindow,
-    /// What opening a project does with tasks interrupted when OpenIDEA closed or restarted.
+    /// What opening a project does with tasks interrupted when Rebasing closed or restarted.
     /// User settings only.
     #[serde(deserialize_with = "or_default")]
     #[specta(type = ResumeInterruptedPolicy)]
@@ -527,7 +527,7 @@ pub struct AgentPluginSettings {
     pub entries: BTreeMap<String, AgentPluginEntryPolicy>,
 }
 
-/// When OpenIDEA holds an OS idle-sleep assertion during active automation turns.
+/// When Rebasing holds an OS idle-sleep assertion during active automation turns.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum AutomationPreventSleep {
@@ -558,7 +558,7 @@ pub struct AgentAutomationSettings {
     /// Automatically register the headless login/boot scheduler service while at least one
     /// automation is enabled, and unregister it when none remain enabled.
     pub auto_start_service: bool,
-    /// Keep the local OpenIDEA host alive in the background when windows close while local
+    /// Keep the local Rebasing host alive in the background when windows close while local
     /// automations are enabled.
     pub keep_alive_in_background: bool,
     /// Prevent system idle sleep while an automated turn is running.
@@ -1368,7 +1368,7 @@ impl Default for DateFormatSettings {
 pub struct NotificationSettings {
     pub balloons: bool,
     pub sound: bool,
-    /// Mirror balloon notifications to the OS when no OpenIDEA window is focused.
+    /// Mirror balloon notifications to the OS when no Rebasing window is focused.
     #[serde(default = "default_true")]
     pub system_notifications: bool,
     /// Terminal command completions (#3712): `off` | `longRunning` | `all`.
@@ -2494,7 +2494,7 @@ pub enum GradleRunUsing {
     /// A `JavaExec` task on the source set's runtime classpath (`gradleRun.gradle`).
     #[default]
     Gradle,
-    /// The Java language server's classpath, launched by OpenIDEA.
+    /// The Java language server's classpath, launched by Rebasing.
     Ide,
 }
 
@@ -2595,7 +2595,7 @@ impl Default for MavenSettings {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum MavenRunTestsUsing {
-    /// OpenIDEA's JUnit Platform runner on the language server's test classpath (`java/junit-runner`).
+    /// Rebasing's JUnit Platform runner on the language server's test classpath (`java/junit-runner`).
     #[default]
     Ide,
     /// Surefire (`mvn test -Dtest=…`).

@@ -43,7 +43,7 @@
     "copyright": "Copyright \u00a9 2026 Rebasing contributors",
     "license": "Apache-2.0",
     "shortDescription": "A lean Git client rebuilt in Rust",
-    "longDescription": "Rebasing is a lean Git client built on OpenIDEA (Rust + Tauri 2), inspired by Rebased.",
+    "longDescription": "Rebasing is a lean Git client built on Rebasing (Rust + Tauri 2), inspired by Rebased.",
     "macOS": {
       "entitlements": "./Entitlements.plist",
       "minimumSystemVersion": "11.0"

@@ -70,7 +70,7 @@ pub struct Project {
     pub detected_roots: Arc<RwLock<Vec<SourceFolder>>>,
     /// The excluded folders of the workspace's other projects; see [`member_excludes`].
     pub(crate) member_excludes: MemberExcludes,
-    /// OpenIDEA's own runtime directories (`data_dir`, `local_data_dir`, and the server's
+    /// Rebasing's own runtime directories (`data_dir`, `local_data_dir`, and the server's
     /// `logs`/`run`/`server`), excluded whenever they sit inside a watched root so opening `~`
     /// or `/` cannot watch, index or snapshot the IDE's own state.
     internal_dirs: Vec<PathBuf>,

@@ -12,7 +12,7 @@ export function WebConnectionBanner() {
       <div className={styles.banner} role="status" aria-live="polite" data-web-superseded="">
         <Icon name="warning" size={14} className={styles.icon} />
         <span>
-          <T>This OpenIDEA session is open in another browser tab.</T>
+          <T>This Rebasing session is open in another browser tab.</T>
         </span>
         <button type="button" className={styles.action} onClick={() => takeOverWebSession()}>
           <T>Take Over</T>
@@ -24,7 +24,7 @@ export function WebConnectionBanner() {
     <div className={styles.banner} role="status" aria-live="polite" data-web-reconnecting="">
       <Icon name="warning" size={14} className={styles.icon} />
       <span>
-        <T>Connection to OpenIDEA server lost. Reconnecting…</T>
+        <T>Connection to Rebasing server lost. Reconnecting…</T>
       </span>
     </div>
   );

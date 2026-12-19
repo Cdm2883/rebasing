@@ -1,5 +1,5 @@
 /**
- * IntelliJ IDEA action ids → OpenIDEA action ids: IdeaVim's `:action` and
+ * IntelliJ IDEA action ids → Rebasing action ids: IdeaVim's `:action` and
  * `<Action>()`, and imported IDEA keymaps.
  */
 export const IDEA_ACTIONS: Readonly<Record<string, string>> = {

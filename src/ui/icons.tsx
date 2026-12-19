@@ -3,7 +3,7 @@
  * (Apache-2.0 / MIT, see THIRD_PARTY_LICENSES.md), vendored as-is under
  * `./expui/<group>/<name>.svg` with their `_dark` and `@20x20` variants; `./expui/flutter/`
  * holds the Flutter plugin's tool window icons (BSD-3-Clause). Additional and customized file types
- * use OpenIDEA's own icons drawn in the same
+ * use Rebasing's own icons drawn in the same
  * style, under `./openidea/<group>/<name>.svg` (paths prefixed `openidea/`). Project type
  * logos under `./brands/` come from Simple Icons (CC0-1.0; see THIRD_PARTY_LICENSES.md). Names are the
  * contract used by actions (`Action.icon`) and contributions (`ToolWindowContribution.icon`).
@@ -702,7 +702,7 @@ const ICONS = {
   "star-outline": "openidea/vcs/notFavorite",
   tag: "openidea/vcs/tag",
   "current-branch": "openidea/vcs/currentBranch",
-  // A Subversion root: a central repository with two working copies (OpenIDEA's own drawing).
+  // A Subversion root: a central repository with two working copies (Rebasing's own drawing).
   subversion: "openidea/vcs/subversion",
   // Code review / GitHub pull requests (collaboration-tools, GitHub plugin, DVCS)
   "branch-label": "vcs/branchLabel",

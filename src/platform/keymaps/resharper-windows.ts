@@ -2,7 +2,7 @@
  * ReSharper preset for Windows and Linux, matching IDEA's and Rider's "ReSharper" keymap, which
  * builds on the Visual Studio one.
  * Source: JetBrains `resharper-keymap/resources/keymaps/ReSharper.xml` (plugins/keymaps in intellij-community).
- * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an OpenIDEA counterpart keep
+ * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an Rebasing counterpart keep
  * the parent's keys.
  */
 import { visualStudioWindows } from "./visualstudio-windows";

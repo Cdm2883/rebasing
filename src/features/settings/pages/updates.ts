@@ -4,7 +4,7 @@ import type { PageSpec, SectionSpec } from "./spec";
 const UpdateVersionRow = lazyPage("general.updates", () => import("./UpdatesBody").then((m) => m.UpdateVersionRow));
 const UpdateCheckRow = lazyPage("general.updates", () => import("./UpdatesBody").then((m) => m.UpdateCheckRow));
 
-/** OpenIDEA's own updates; only in builds with an update endpoint. */
+/** Rebasing's own updates; only in builds with an update endpoint. */
 const IDE_UPDATES: SectionSpec = {
   options: [
     {
@@ -16,7 +16,7 @@ const IDE_UPDATES: SectionSpec = {
       kind: "toggle",
       key: "general.autoCheckUpdates",
       label: "Check for updates automatically",
-      hint: "At startup and every 4 hours while OpenIDEA runs. Each new version is announced once per session.",
+      hint: "At startup and every 4 hours while Rebasing runs. Each new version is announced once per session.",
     },
     {
       kind: "select",
@@ -62,13 +62,13 @@ const LANGUAGE_SERVER_UPDATES: SectionSpec = {
       kind: "toggle",
       key: "toolDownloads.autoCheckUpdates",
       label: "Check for language server updates",
-      hint: "Once a day, for the language servers and debuggers OpenIDEA installed. Each new version is announced once.",
+      hint: "Once a day, for the language servers and debuggers Rebasing installed. Each new version is announced once.",
       children: [
         {
           kind: "toggle",
           key: "toolDownloads.autoDownloadUpdates",
           label: "Download updates automatically",
-          hint: "OpenIDEA downloads release archives and installs them at the next startup. Update npm packages manually.",
+          hint: "Rebasing downloads release archives and installs them at the next startup. Update npm packages manually.",
         },
       ],
     },
@@ -78,7 +78,7 @@ const LANGUAGE_SERVER_UPDATES: SectionSpec = {
 const IDE_KEYWORDS = ["upgrade", "version", "GitHub", "CNB", "channel", "nightly", "stable"];
 const LANGUAGE_SERVER_KEYWORDS = ["language server", "LSP", "debugger", "download"];
 
-/** System Settings › Updates; without OpenIDEA's own updates (`ide` false) only the language servers' section. */
+/** System Settings › Updates; without Rebasing's own updates (`ide` false) only the language servers' section. */
 export function updatesPage(ide: boolean): PageSpec {
   return {
     id: "general.updates",

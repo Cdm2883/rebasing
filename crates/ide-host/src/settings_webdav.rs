@@ -78,7 +78,7 @@ fn http_client() -> IdeResult<reqwest::Client> {
     }
     let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(30))
-        .user_agent(concat!("OpenIDEA/", env!("CARGO_PKG_VERSION")));
+        .user_agent(concat!("Rebasing/", env!("CARGO_PKG_VERSION")));
     builder = match proxy.mode {
         ProxyMode::None => builder.no_proxy(),
         ProxyMode::Auto => builder,

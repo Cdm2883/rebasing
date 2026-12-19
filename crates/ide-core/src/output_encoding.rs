@@ -198,7 +198,7 @@ const GRADLE: &[&str] = &["gradle", "gradlew"];
 /// default charset before the build configures them, so the build can override it.
 /// Gradle's own JVM and the compiler's source encoding are untouched.
 pub const GRADLE_FILE_ENCODING_SCRIPT: &str = "\
-// Written by OpenIDEA: a UTF-8 default charset for applications run by Gradle, as the Run console decodes UTF-8.
+// Written by Rebasing: a UTF-8 default charset for applications run by Gradle, as the Run console decodes UTF-8.
 import org.gradle.util.GradleVersion
 // `configureEach` (lazy) is Gradle 4.9+; older ones configure each task as it is added.
 def each = { tasks, Closure action -> GradleVersion.current() >= GradleVersion.version('4.9') ? tasks.configureEach(action) : tasks.all(action) }

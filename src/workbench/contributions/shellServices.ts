@@ -56,7 +56,7 @@ export interface NotificationService {
     silent?: boolean;
     /**
      * Set to false to keep it inside the IDE: no OS notification (or the dock badge that comes
-     * with one) and no chime while OpenIDEA is in the background. For state the user only needs
+     * with one) and no chime while Rebasing is in the background. For state the user only needs
      * on return, such as dependencies to install after a branch switch.
      */
     system?: boolean;

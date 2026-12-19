@@ -1,7 +1,7 @@
 /**
  * Visual Studio preset for Windows and Linux, matching IDEA's and Rider's "Visual Studio" keymap.
  * Source: JetBrains `visual-studio-keymap/resources/keymaps/Visual Studio.xml` (plugins/keymaps in intellij-community).
- * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an OpenIDEA counterpart keep
+ * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an Rebasing counterpart keep
  * the parent's keys.
  */
 import { intellijWindows } from "./intellij-windows";

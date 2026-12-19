@@ -1,6 +1,6 @@
 //! Windows taskbar Jump List: the recent projects of the running window.
 //!
-//! The list is built while OpenIDEA runs, so its taskbar button offers the same
+//! The list is built while Rebasing runs, so its taskbar button offers the same
 //! recent projects as Welcome / File › Open Recent. `set_app_id` must run before
 //! the first window is created so the taskbar groups every launch under one
 //! AppUserModelID.

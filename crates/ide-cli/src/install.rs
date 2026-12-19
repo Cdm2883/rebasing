@@ -36,7 +36,7 @@ pub fn link_dirs(home: Option<&Path>) -> Vec<PathBuf> {
     home.map(|h| h.join(".local/bin")).into_iter().chain([PathBuf::from(SYSTEM_DIR)]).collect()
 }
 
-/// The installed links among `dirs` (any OpenIDEA bundle's launcher).
+/// The installed links among `dirs` (any Rebasing bundle's launcher).
 pub fn installed(dirs: &[PathBuf]) -> Vec<PathBuf> {
     dirs.iter().map(|d| d.join(COMMAND)).filter(|l| is_launcher_link(l)).collect()
 }
@@ -52,7 +52,7 @@ pub fn install(launcher: &Path, dir: &Path) -> io::Result<PathBuf> {
     if link.symlink_metadata().is_ok() && !is_launcher_link(&link) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            format!("{} already exists and is not an OpenIDEA command", link.display()),
+            format!("{} already exists and is not an Rebasing command", link.display()),
         ));
     }
     let direct = std::fs::create_dir_all(dir).and_then(|()| {
@@ -116,13 +116,13 @@ fn applescript_escape(s: &str) -> String {
     s.replace('\\', r"\\").replace('"', "\\\"")
 }
 
-const WRAPPER_MARKER: &str = "OpenIDEA command launcher v1";
+const WRAPPER_MARKER: &str = "Rebasing command launcher v1";
 
 /// AppImages remount their executable on every launch. Keep the original image path.
 pub fn stable_executable(exe: &Path, appimage: Option<&Path>) -> io::Result<PathBuf> {
     let path = appimage.unwrap_or(exe);
     if !path.is_absolute() || !path.is_file() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "the OpenIDEA executable must be in a permanent location"));
+        return Err(io::Error::new(io::ErrorKind::NotFound, "the Rebasing executable must be in a permanent location"));
     }
     Ok(path.to_path_buf())
 }
@@ -163,7 +163,7 @@ pub fn install_wrapper(exe: &Path, dir: &Path, windows: bool) -> io::Result<Path
         if !is_wrapper(&path, windows) {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                format!("{} already exists and is not an OpenIDEA command", path.display()),
+                format!("{} already exists and is not an Rebasing command", path.display()),
             ));
         }
         std::fs::remove_file(&path)?;
@@ -254,7 +254,7 @@ fn resolves_to(path_var: Option<&OsStr>, command: &Path) -> bool {
 
 fn user_bin() -> io::Result<PathBuf> {
     if cfg!(windows) {
-        dirs::data_local_dir().map(|dir| dir.join("OpenIDEA/bin"))
+        dirs::data_local_dir().map(|dir| dir.join("Rebasing/bin"))
     } else {
         dirs::home_dir().map(|dir| dir.join(".local/bin"))
     }
@@ -265,12 +265,12 @@ pub fn install_current() -> io::Result<Installation> {
     let exe = std::env::current_exe()?;
     if cfg!(target_os = "macos") {
         let launcher = bundled_launcher(&exe).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::NotFound, "install the command from the packaged OpenIDEA app")
+            io::Error::new(io::ErrorKind::NotFound, "install the command from the packaged Rebasing app")
         })?;
         if translocated(&launcher) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "move OpenIDEA to the Applications folder first",
+                "move Rebasing to the Applications folder first",
             ));
         }
         let dir = link_dir(std::env::var_os("PATH").as_deref(), dirs::home_dir().as_deref());

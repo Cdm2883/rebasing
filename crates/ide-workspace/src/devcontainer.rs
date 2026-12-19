@@ -37,7 +37,7 @@ impl HostRequirements {
 pub enum ResourceLimitSource {
     #[default]
     None,
-    /// Per-project, per-machine override saved locally by OpenIDEA (never written to `devcontainer.json`).
+    /// Per-project, per-machine override saved locally by Rebasing (never written to `devcontainer.json`).
     LocalOverride,
     /// `runArgs` in `devcontainer.json` (`--cpus`, `--memory`, `-m`, `--cpu-quota`).
     DevcontainerRunArgs,
@@ -47,7 +47,7 @@ pub enum ResourceLimitSource {
     DockerVm,
 }
 
-/// Per-project, per-machine CPU / memory limit override persisted locally by OpenIDEA.
+/// Per-project, per-machine CPU / memory limit override persisted locally by Rebasing.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalResourceOverride {

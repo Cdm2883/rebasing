@@ -49,7 +49,7 @@ impl TrustStore {
     }
 
     /// Re-reads persisted `project-trust.json` from disk so trust revocations made by another
-    /// OpenIDEA process (e.g. desktop revoking trust while `--scheduler` or `--daemon` runs)
+    /// Rebasing process (e.g. desktop revoking trust while `--scheduler` or `--daemon` runs)
     /// take effect immediately before scheduled execution.
     pub fn reload(&self) -> IdeResult<()> {
         let loaded = match std::fs::read(&self.file) {

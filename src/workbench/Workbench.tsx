@@ -94,7 +94,7 @@ function ProjectOpening({ path }: { path: string }) {
       <div className={styles.openingBody} role="status" aria-label={label}>
         <div className={styles.openingBrand} aria-hidden="true">
           <img className={styles.openingLogo} src={logo} alt="" draggable={false} />
-          <span>OpenIDEA</span>
+          <span>Rebasing</span>
         </div>
         {remoteProgress ? (
           <ProgressBar

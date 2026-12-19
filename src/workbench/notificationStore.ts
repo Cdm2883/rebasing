@@ -117,7 +117,7 @@ const MAX_HISTORY = 200;
 let seq = 0;
 
 /**
- * OS toasts for a burst of balloons (an external agent editing files while OpenIDEA
+ * OS toasts for a burst of balloons (an external agent editing files while Rebasing
  * is in the background, a build) are coalesced: the first shows at once, the ones
  * that follow within a quiet period become one toast naming the last and how many
  * more arrived. Balloons and the Notifications tool window keep every notification.

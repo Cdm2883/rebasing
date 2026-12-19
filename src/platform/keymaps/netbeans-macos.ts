@@ -3,7 +3,7 @@
  * Source: JetBrains `NetBeans Keymap` plugin (com.intellij.plugins.netbeanskeymap),
  * `keymaps/NetBeans 6.5.xml`. The plugin ships a single keymap; overrides are
  * applied on top of the macOS IntelliJ defaults, leaving actions without an
- * OpenIDEA counterpart at the IntelliJ default.
+ * Rebasing counterpart at the IntelliJ default.
  *
  * Ctrl+Y is intentionally not bound here: NetBeans uses it for Redo, which
  * CodeMirror handles when the keystroke reaches the editor. Delete Line moves

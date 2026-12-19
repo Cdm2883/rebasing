@@ -1,6 +1,6 @@
 [package]
 name = "openidea"
-description = "Rebasing desktop shell: a lean Git client built on OpenIDEA"
+description = "Rebasing desktop shell: a lean Git client built on Rebasing"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

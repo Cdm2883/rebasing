@@ -4,7 +4,7 @@ use ide_command::desktop_command;
 use ide_core::IdeResult;
 use tauri::{AppHandle, Window};
 
-/// When a balloon is shown and OpenIDEA is unfocused, mirror it to the OS.
+/// When a balloon is shown and Rebasing is unfocused, mirror it to the OS.
 #[desktop_command(trust = trusted)]
 #[tauri::command]
 #[specta::specta]

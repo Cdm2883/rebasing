@@ -39,7 +39,7 @@ fn install_dir() -> Option<PathBuf> {
     Some(dir.to_path_buf())
 }
 
-/// The variables an `openidea.properties` in `dir` sets, made absolute, leaving out those
+/// The variables an `rebasing.properties` in `dir` sets, made absolute, leaving out those
 /// `is_set` reports the environment already has. Unknown keys and comments (`#`, `!`) are ignored.
 fn properties_in(dir: &Path, text: &str, is_set: impl Fn(&str) -> bool) -> Vec<(&'static str, PathBuf)> {
     let mut out: Vec<(&'static str, PathBuf)> = Vec::new();
@@ -61,7 +61,7 @@ fn properties_in(dir: &Path, text: &str, is_set: impl Fn(&str) -> bool) -> Vec<(
     out
 }
 
-/// Applies the install's `openidea.properties` to the environment, so the directories below and
+/// Applies the install's `rebasing.properties` to the environment, so the directories below and
 /// every process the IDE starts see the same locations. Call first thing in `main`.
 pub fn load_properties_file() {
     let Some(dir) = install_dir() else { return };

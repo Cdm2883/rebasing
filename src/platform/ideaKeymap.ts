@@ -17,12 +17,12 @@ import {
 
 export interface ImportedIdeaKeymap {
   name: string;
-  /** OpenIDEA preset the keymap is based on. */
+  /** Rebasing preset the keymap is based on. */
   parent: string;
   overrides: Keymap;
   /** IDEA action ids applied. */
   applied: number;
-  /** IDEA action ids without an OpenIDEA counterpart. */
+  /** IDEA action ids without an Rebasing counterpart. */
   unknownActions: string[];
   /** Shortcuts that cannot be expressed here (double click, unknown keys). */
   skippedShortcuts: number;

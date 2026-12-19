@@ -4,8 +4,8 @@
 //! leave it empty (`Automatic`). `Automatic` leaves `gh`'s own behaviour untouched—no `GH_TOKEN`
 //! is injected into [`ide_core::project_env`] and opening a project makes no GitHub API calls.
 //! When the user inspects GitHub settings or Pull Requests with multiple `gh` keyring accounts,
-//! OpenIDEA probes the repository remote (`owner/repo`) to suggest a matching non-active account
-//! ("Use <login> for this project"). Only when an account is explicitly chosen does OpenIDEA
+//! Rebasing probes the repository remote (`owner/repo`) to suggest a matching non-active account
+//! ("Use <login> for this project"). Only when an account is explicitly chosen does Rebasing
 //! resolve its token into [`ide_core::project_env`].
 
 use crate::Project;

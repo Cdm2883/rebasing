@@ -2,7 +2,7 @@
  * IntelliJ IDEA Classic for macOS, matching IDEA's "IntelliJ IDEA Classic" keymap (`Mac OS X.xml`): on macOS
  * IDEA builds it on `$default` with Ctrl and ⌘ swapped, then applies its own overrides.
  * Source: JetBrains `platform/platform-resources/src/keymaps/Mac OS X.xml` (intellij-community).
- * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an OpenIDEA counterpart keep
+ * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an Rebasing counterpart keep
  * the macOS preset's keys.
  */
 import { intellijMacos } from "./intellij-macos";
@@ -43,7 +43,7 @@ export const intellijClassicMacos: Record<string, string[]> = {
   "find.previousWordAtCaret": ["Shift+Meta+F3"],
   "find.replaceInPath": ["Shift+Meta+R"],
   "find.wordAtCaret": ["Meta+F3"],
-  // The trackpad swipes are OpenIDEA's own, as in the macOS preset.
+  // The trackpad swipes are Rebasing's own, as in the macOS preset.
   "navigate.back": ["Alt+Meta+Left", "Button4", "SwipeRight"],
   "navigate.declaration": ["Meta+B", "Meta+Button1", "Button2"],
   "navigate.forward": ["Alt+Meta+Right", "Button5", "SwipeLeft"],

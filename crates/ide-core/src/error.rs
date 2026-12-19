@@ -46,7 +46,7 @@ pub enum ErrorData {
     JavaBuildProblems {
         problems: Vec<String>,
     },
-    /// A remote backend of another OpenIDEA build still serves the project and refused to retire.
+    /// A remote backend of another Rebasing build still serves the project and refused to retire.
     RemoteBackendBusy,
     /// An item could not be moved to the Trash (or the system has none) and is still in place;
     /// the message gives the reason. Deleting it permanently is the user's decision.

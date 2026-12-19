@@ -199,7 +199,7 @@ export type TerminalCompletionMode = "off" | "longRunning" | "all";
 export interface NotificationsValid {
   balloons: boolean;
   sound: boolean;
-  /** Mirror balloon notifications to the OS when no OpenIDEA window is focused. */
+  /** Mirror balloon notifications to the OS when no Rebasing window is focused. */
   systemNotifications: boolean;
   /** Terminal command completions: off, long-running ones only (default), or every one. */
   terminalCompletion: TerminalCompletionMode;

@@ -1,4 +1,4 @@
-//! OS notification centre toasts for in-IDE balloons while OpenIDEA is unfocused.
+//! OS notification centre toasts for in-IDE balloons while Rebasing is unfocused.
 //!
 //! Driven by `show_system_notification` from the notification store. Honour
 //! global `[notifications].systemNotifications`; suppressed while any window is
@@ -80,7 +80,7 @@ pub fn clear_window(window: &str) {
     STATE.clear_window(window);
 }
 
-/// Show an OS toast when the setting is on and no OpenIDEA window is focused.
+/// Show an OS toast when the setting is on and no Rebasing window is focused.
 pub fn show(app: &AppHandle, window: &str, title: String, body: String) {
     let owner = crate::state::AppState::owner_window(window).to_owned();
     let app = app.clone();

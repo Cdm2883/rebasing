@@ -32,9 +32,9 @@ use std::time::Duration;
 /// The commit this machine last synced with: the base of the next three-way merge.
 const SYNCED: &str = "refs/openidea/synced";
 const IDENTITY: [(&str, &str); 4] = [
-    ("GIT_AUTHOR_NAME", "OpenIDEA Settings Sync"),
+    ("GIT_AUTHOR_NAME", "Rebasing Settings Sync"),
     ("GIT_AUTHOR_EMAIL", "settings-sync@openidea.invalid"),
-    ("GIT_COMMITTER_NAME", "OpenIDEA Settings Sync"),
+    ("GIT_COMMITTER_NAME", "Rebasing Settings Sync"),
     ("GIT_COMMITTER_EMAIL", "settings-sync@openidea.invalid"),
 ];
 

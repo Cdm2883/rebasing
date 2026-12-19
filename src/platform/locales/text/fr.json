@@ -1458,7 +1458,7 @@
   "Warn when committing in detached HEAD or during rebase": "Avertir lors d'un commit en HEAD détachée ou pendant un rebase",
   "Warning": "Avertissement",
   "Welcome": "Bienvenue",
-  "Welcome to OpenIDEA": "Bienvenue dans OpenIDEA",
+  "Welcome to Rebasing": "Bienvenue dans Rebasing",
   "What's New": "Nouveautés",
   "When caret is moved": "Au déplacement du curseur",
   "When files are created": "À la création de fichiers",
@@ -1672,7 +1672,7 @@
   "New Project…": "Nouveau projet…",
   "Export Settings": "Exporter les paramètres",
   "Export Settings…": "Exporter les paramètres…",
-  "OpenIDEA settings": "Paramètres OpenIDEA",
+  "Rebasing settings": "Paramètres Rebasing",
   "Settings exported": "Paramètres exportés",
   "Cannot export settings": "Impossible d'exporter les paramètres",
   "Import Settings": "Importer les paramètres",
@@ -2647,8 +2647,8 @@
   "Folder…": "Dossier…",
   "Show Bytecode": "Afficher le bytecode",
   "Check for language server updates": "Rechercher les mises à jour des serveurs de langage",
-  "Once a day, for the language servers and debuggers OpenIDEA installed. Each new version is announced once.": "Une fois par jour, pour les serveurs de langage et les débogueurs installés par OpenIDEA. Chaque nouvelle version est annoncée une seule fois.",
+  "Once a day, for the language servers and debuggers Rebasing installed. Each new version is announced once.": "Une fois par jour, pour les serveurs de langage et les débogueurs installés par Rebasing. Chaque nouvelle version est annoncée une seule fois.",
   "Download updates automatically": "Télécharger les mises à jour automatiquement",
-  "OpenIDEA downloads release archives and installs them at the next startup. Update npm packages manually.": "OpenIDEA télécharge les archives de publication et les installe au prochain démarrage. Mettez à jour les paquets npm manuellement.",
+  "Rebasing downloads release archives and installs them at the next startup. Update npm packages manually.": "Rebasing télécharge les archives de publication et les installe au prochain démarrage. Mettez à jour les paquets npm manuellement.",
   "Use small font for labels": "Utiliser une petite police pour les libellés"
 }

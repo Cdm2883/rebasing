@@ -1,4 +1,4 @@
-//! Declares OpenIDEA's backend commands once, on the fn that implements them.
+//! Declares Rebasing's backend commands once, on the fn that implements them.
 //!
 //! A command that runs on the project host is an `ide-host` fn with `#[command]`; its module
 //! lists it in `domain!`, and `ide-host` lists its domains in `domains!`. From that `src-tauri`

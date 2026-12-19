@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 /// `bytes` must already have passed the updater's signature verification.
 pub fn install(exe: &Path, bytes: &[u8]) -> IdeResult<()> {
     let directory = exe.parent().ok_or_else(|| IdeError::invalid("executable has no parent directory"))?;
-    let staging = tempfile::Builder::new().prefix(".openidea-update-").tempdir_in(directory)?;
+    let staging = tempfile::Builder::new().prefix(".rebasing-update-").tempdir_in(directory)?;
     let files = unpack(bytes, staging.path(), exe)?;
     let mut replaced = Vec::new();
     for (source, target) in files {
@@ -104,7 +104,7 @@ fn replace_file(source: &Path, target: &Path) -> IdeResult<Option<PathBuf>> {
 
 fn backup_path(target: &Path) -> PathBuf {
     let mut path = target.as_os_str().to_os_string();
-    path.push(".openidea-old");
+    path.push(".rebasing-old");
     PathBuf::from(path)
 }
 

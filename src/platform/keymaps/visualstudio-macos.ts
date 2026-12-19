@@ -1,7 +1,7 @@
 /**
  * Visual Studio preset for macOS, matching IDEA's and Rider's "Visual Studio OSX" keymap.
  * Source: JetBrains `visual-studio-keymap/resources/keymaps/Visual Studio OSX.xml` (plugins/keymaps in intellij-community).
- * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an OpenIDEA counterpart keep
+ * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an Rebasing counterpart keep
  * the parent's keys.
  */
 import { intellijMacos } from "./intellij-macos";

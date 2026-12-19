@@ -431,7 +431,7 @@ type FailureHandler = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyO
 static FAILURE_HANDLERS: OnceLock<[Option<FailureHandler>; 2]> = OnceLock::new();
 
 fn failure_notification() -> &'static objc2_foundation::NSNotificationName {
-    ns_string!("OpenIDEAWindowFullScreenTransitionFailed")
+    ns_string!("RebasingWindowFullScreenTransitionFailed")
 }
 
 unsafe extern "C-unwind" fn fullscreen_failed(delegate: *mut AnyObject, selector: Sel, window: *mut AnyObject) {

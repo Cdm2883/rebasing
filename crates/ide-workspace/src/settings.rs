@@ -959,9 +959,9 @@ impl SettingsStore {
     pub fn import_bundle(&self, path: &Path) -> IdeResult<(Settings, BTreeMap<String, String>)> {
         let bytes = std::fs::read(path)?;
         let bundle: SettingsBundle = serde_json::from_slice(&bytes)
-            .map_err(|e| IdeError::invalid(format!("not an OpenIDEA settings file: {e}")))?;
+            .map_err(|e| IdeError::invalid(format!("not an Rebasing settings file: {e}")))?;
         if bundle.format != BUNDLE_FORMAT || bundle.version > BUNDLE_VERSION {
-            return Err(IdeError::invalid("not an OpenIDEA settings file, or one from a newer version"));
+            return Err(IdeError::invalid("not an Rebasing settings file, or one from a newer version"));
         }
         let layer = parse_layer(&bundle.settings).map_err(|e| IdeError::invalid(format!("invalid settings: {e}")))?;
         reject_sensitive_otlp_header_write(&["agents"], layer.get("agents").unwrap_or(&Json::Null))?;
@@ -975,12 +975,12 @@ impl SettingsStore {
 }
 
 /// A JetBrains IDE's settings folder or exported archive: every
-/// entry name, and the text of the entries OpenIDEA maps (the frontend does the mapping).
+/// entry name, and the text of the entries Rebasing maps (the frontend does the mapping).
 #[derive(serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct JetBrainsSettings {
     pub entries: Vec<String>,
-    /// Entry name → text, for the files OpenIDEA reads: `colors/*.icls`, `keymaps/*.xml`,
+    /// Entry name → text, for the files Rebasing reads: `colors/*.icls`, `keymaps/*.xml`,
     /// `codestyles/*.xml`, `templates/*.xml`, `inspection/*.xml`, some of `options/`, and the plugin lists
     /// `installed.txt` and `disabled_plugins.txt` (plugin ids, one per line).
     pub files: BTreeMap<String, String>,
@@ -1004,7 +1004,7 @@ const JETBRAINS_OPTIONS: [&str; 15] = [
     "options/gradle.default.xml",
     "options/gradle.settings.xml",
     // DataGrip (and every IDE with the Database tool): the data sources the
-    // import maps onto OpenIDEA's own.
+    // import maps onto Rebasing's own.
     "options/dataSources.xml",
     "options/dataSources.local.xml",
 ];

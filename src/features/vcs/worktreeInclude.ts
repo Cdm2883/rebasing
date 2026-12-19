@@ -14,7 +14,7 @@ function missingSettings(text: string) {
 }
 
 function settingsSection(patterns: readonly string[]) {
-  return [tx("# OpenIDEA project settings and run configurations"), ...patterns, ""].join("\n");
+  return [tx("# Rebasing project settings and run configurations"), ...patterns, ""].join("\n");
 }
 
 export function worktreeIncludeTemplate() {
@@ -128,7 +128,7 @@ export function registerWorktreeIncludeEditor() {
     },
     {
       id: "vcs.worktree.addOpenIdeaSettings",
-      title: "Add OpenIDEA Settings",
+      title: "Add Rebasing Settings",
       category: "Git",
       hidden: true,
       run: () => useIncludeEditor.getState().session?.appendSettings(),
@@ -144,7 +144,7 @@ export function registerWorktreeIncludeEditor() {
         text: "Edit the files to copy, then return to New Worktree.",
         actions: [
           ...(canAddSettings
-            ? [{ label: "Add OpenIDEA Settings", run: () => void executeAction("vcs.worktree.addOpenIdeaSettings") }]
+            ? [{ label: "Add Rebasing Settings", run: () => void executeAction("vcs.worktree.addOpenIdeaSettings") }]
             : []),
           { label: "Return to New Worktree", run: () => void executeAction("vcs.worktree.returnToDialog") },
         ],

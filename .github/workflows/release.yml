@@ -37,9 +37,12 @@ jobs:
         run: |
           set -euo pipefail
           tag="$TAG"
-          # Pushes to a branch use the version from tauri.conf.json; tag pushes and
-          # manual runs keep the requested tag.
-          if [ -z "$tag" ] || [ "$tag" = "main" ] || [[ "$tag" != v* ]]; then
+          # Branch builds are dated nightly pre-releases; an explicit manual/tag input wins.
+          if [ -n "${{ inputs.tag }}" ]; then
+            tag="${{ inputs.tag }}"
+          elif [ "$GITHUB_REF_TYPE" = "branch" ]; then
+            tag="nightly-$(date -u +%Y%m%d-%H%M)"
+          elif [ -z "$tag" ] || [[ "$tag" != v* ]]; then
             tag="v$(jq -r .version src-tauri/tauri.conf.json)"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -142,7 +145,7 @@ jobs:
           releaseName: Rebasing ${{ needs.prepare.outputs.tag }}
           releaseDraft: true
           prerelease: true
-          assetNamePattern: rebasing-[platform]-[arch][setup][ext]
+          assetNamePattern: rebasing-${{ needs.prepare.outputs.tag }}-[platform]-[arch][setup][ext]
           args: --target ${{ matrix.target }}
       - name: Show sccache statistics
         if: always()
@@ -170,7 +173,7 @@ jobs:
             "OPENIDEA_CONFIG_DIR=config",
             "OPENIDEA_DATA_DIR=data",
             "OPENIDEA_LOG_DIR=logs"
-          ) | Set-Content -Path "$stage/openidea.properties" -Encoding ascii
+          ) | Set-Content -Path "$stage/rebasing.properties" -Encoding ascii
           Compress-Archive -Path "$stage/*" -DestinationPath $asset -Force
           $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
           "$hash  $asset" | Out-File -Encoding ascii "$asset.sha256"

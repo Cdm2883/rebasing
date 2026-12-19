@@ -2,7 +2,7 @@
  * NetBeans preset for Windows and Linux, matching IDEA's "NetBeans" keymap.
  * Source: JetBrains `NetBeans Keymap` plugin (com.intellij.plugins.netbeanskeymap),
  * `keymaps/NetBeans 6.5.xml`. IDEA action ids are translated by `IDEA_ACTIONS`;
- * actions without an OpenIDEA counterpart are left at the IntelliJ default.
+ * actions without an Rebasing counterpart are left at the IntelliJ default.
  *
  * Ctrl+Y is intentionally not bound here: NetBeans uses it for Redo, which
  * CodeMirror handles when the keystroke reaches the editor. Delete Line moves
@@ -34,7 +34,7 @@ export const netbeansWindows: Record<string, string[]> = {
   "editor.nextTab": ["Ctrl+PageDown"],
   "editor.prevTab": ["Ctrl+PageUp"],
   "file.save": ["Ctrl+S", "Ctrl+Shift+S"],
-  // NetBeans gives Ctrl+Shift+S to Save All (OpenIDEA's file.save), so Save As
+  // NetBeans gives Ctrl+Shift+S to Save All (Rebasing's file.save), so Save As
   // vacates the key it inherits from the IntelliJ preset.
   "file.saveAs": [],
   "find.replaceInFile": ["Ctrl+H"],

@@ -1,4 +1,4 @@
-//! Memory footprint of everything OpenIDEA runs: the backend, its WebView helper
+//! Memory footprint of everything Rebasing runs: the backend, its WebView helper
 //! processes, language servers and the processes started by Run / Debug /
 //! terminals.
 //!

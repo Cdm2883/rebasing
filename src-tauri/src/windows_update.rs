@@ -109,7 +109,7 @@ pub fn relaunched_from_desktop() -> bool {
         Ok(true) => true,
         Ok(false) => false,
         Err(error) => {
-            eprintln!("OpenIDEA: could not reopen from the desktop: {error}");
+            eprintln!("Rebasing: could not reopen from the desktop: {error}");
             false
         }
     }

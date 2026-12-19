@@ -2,7 +2,7 @@
  * Short synthesized UI tones (notification chime, terminal bell) via Web Audio.
  *
  * The `AudioContext` is closed once playback goes idle so WebKitGTK / PipeWire
- * does not keep an audio stream open and surface OpenIDEA as an active media
+ * does not keep an audio stream open and surface Rebasing as an active media
  * player on the Linux lock screen (#10891).
  */
 

@@ -75,7 +75,7 @@ export interface DocBackend {
   /** Load Changes from Disk: drops the buffer's unsaved changes and reads its file again. */
   reloadDiscarding?(doc: DocId): Promise<void>;
   /**
-   * Every OpenIDEA window lost focus to another application. Also seen while focus is in a frame
+   * Every Rebasing window lost focus to another application. Also seen while focus is in a frame
    * (a plugin's web view), which hides the window's own `blur`.
    */
   onApplicationDeactivated?(handler: () => void): () => void;

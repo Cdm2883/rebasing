@@ -42,7 +42,7 @@ fn base_builder() -> IdeResult<reqwest::ClientBuilder> {
     Ok(reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
         .connect_timeout(Duration::from_secs(30))
-        .user_agent(concat!("OpenIDEA-HttpClient/", env!("CARGO_PKG_VERSION"))))
+        .user_agent(concat!("Rebasing-HttpClient/", env!("CARGO_PKG_VERSION"))))
 }
 
 /// A client for `proxy`.

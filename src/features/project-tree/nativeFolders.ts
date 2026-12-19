@@ -1,5 +1,5 @@
 /**
- * "Open In ▸ OpenIDEA" on the native folders of a multiplatform project (`android/`, `ios/`, ...
+ * "Open In ▸ Rebasing" on the native folders of a multiplatform project (`android/`, `ios/`, ...
  * of a Flutter, React Native or Capacitor app): each is a project of its own.
  */
 import { call, commands } from "@/platform/ipc";
@@ -58,7 +58,7 @@ export function registerNativeFolderMenu(): () => void {
       const path = single(paths, dirs);
       if (!path || native !== path) return [];
       // Asks how to open it (this window, a new one, a tab), as File › Open does.
-      return [{ kind: "action", action: "file.openProjectPath", arg: path, label: "OpenIDEA", icon: "openidea" }];
+      return [{ kind: "action", action: "file.openProjectPath", arg: path, label: "Rebasing", icon: "openidea" }];
     },
   });
 }

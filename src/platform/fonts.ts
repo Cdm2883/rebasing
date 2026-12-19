@@ -164,7 +164,7 @@ export function familyFaces(family: string): readonly string[] {
   let entry = userFonts.get(key);
   if (!entry) {
     if (fontAvailable(name)) return [quoteFontFamily(name)];
-    const alias = `OpenIDEA User Font ${nextUserFontId++}`;
+    const alias = `Rebasing User Font ${nextUserFontId++}`;
     const next = { alias, loaded: Promise.resolve() };
     next.loaded = loadUserFont(name, alias).catch((error: unknown) => {
       // Transient disconnects shouldn't poison the cache; permanent misses stay cached.
