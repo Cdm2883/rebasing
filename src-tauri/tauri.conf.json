@@ -49,5 +49,11 @@
       "minimumSystemVersion": "11.0"
     }
   },
+  "plugins": {
+    "updater": {
+      "endpoints": [],
+      "pubkey": ""
+    }
+  },
   "mainBinaryName": "rebasing"
 }
