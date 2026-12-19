@@ -51,7 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --title "Rebasing $TAG" --generate-notes --target "$GITHUB_SHA"
+            gh release create "$TAG" --draft --prerelease --title "Rebasing $TAG" --generate-notes --target "$GITHUB_SHA"
           fi
           id="$(gh release view "$TAG" --json databaseId -q .databaseId)"
           echo "id=$id" >> "$GITHUB_OUTPUT"
@@ -136,7 +136,31 @@ jobs:
           tagName: ${{ needs.prepare.outputs.tag }}
           releaseName: Rebasing ${{ needs.prepare.outputs.tag }}
           releaseDraft: true
+          prerelease: true
+          assetNamePattern: rebasing-[platform]-[arch][setup][ext]
           args: --target ${{ matrix.target }}
+      - name: Portable zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $target = "${{ matrix.target }}"
+          $arch = if ($target -like "x86_64*") { "x64" } else { "arm64" }
+          $version = $env:TAG -replace '^v', ''
+          $asset = "rebasing-$version-windows-$arch-portable.zip"
+          $dir = "target/$target/release"
+          $stage = Join-Path $env:RUNNER_TEMP "rebasing-portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "$dir/rebasing.exe" "$stage/openidea.exe" -Force
+          if (Test-Path "$dir/WebView2Loader.dll") {
+            Copy-Item "$dir/WebView2Loader.dll" $stage -Force
+          }
+          Compress-Archive -Path "$stage/*" -DestinationPath $asset -Force
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
+          "$hash  $asset" | Out-File -Encoding ascii "$asset.sha256"
+          gh release upload $env:TAG $asset "$asset.sha256" --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   publish:
     name: Publish release
@@ -150,4 +174,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
-        run: gh release edit "$TAG" --draft=false
+        run: gh release edit "$TAG" --draft=false --prerelease
