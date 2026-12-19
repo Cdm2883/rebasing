@@ -144,6 +144,9 @@ jobs:
           prerelease: true
           assetNamePattern: rebasing-[platform]-[arch][setup][ext]
           args: --target ${{ matrix.target }}
+      - name: Show sccache statistics
+        if: always()
+        run: sccache --show-stats
       - name: Portable zip
         if: runner.os == 'Windows'
         shell: pwsh
