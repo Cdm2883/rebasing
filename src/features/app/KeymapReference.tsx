@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { useActions, type Action } from "@/platform/actions";
 import { useT } from "@/platform/i18n";
 import { effectiveBindings, formatBinding, useKeymap } from "@/platform/keymap";
+import { commands } from "@/platform/ipc";
 import { Dialog, Kbd, SearchField } from "@/ui";
 import styles from "./app.module.css";
 
@@ -78,6 +79,9 @@ export function keymapReference(
 
 export function KeymapReferenceOverlay() {
   const open = useKeymapReference((s) => s.open);
+  useEffect(() => {
+    void commands.logFrontend("info", `[app.keymapReference] open=${open}`);
+  }, [open]);
   if (!open) return null;
   return <KeymapReferenceDialog onClose={() => useKeymapReference.setState({ open: false })} />;
 }

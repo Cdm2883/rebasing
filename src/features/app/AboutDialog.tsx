@@ -38,6 +38,9 @@ export function aboutRows(b: BuildInfo | null, configDir: string | null): Array<
 
 export function AboutOverlay() {
   const open = useAbout((s) => s.open);
+  useEffect(() => {
+    void commands.logFrontend("info", `[app.about] open=${open}`);
+  }, [open]);
   if (!open) return null;
   return <AboutDialog onClose={() => useAbout.setState({ open: false })} />;
 }

@@ -195,6 +195,12 @@ jobs:
         run: |
           set -euo pipefail
           gh release edit "$TAG" --draft=false --prerelease
+          if [[ "$TAG" == nightly-* ]]; then
+            mapfile -t old_nightlies < <(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s -r 'add | map(select(.prerelease and (.draft | not) and (.tag_name | startswith("nightly-")) and .tag_name != env.TAG)) | sort_by(.published_at) | reverse | .[] | .tag_name')
+            for old_tag in "${old_nightlies[@]}"; do
+              gh release delete "$old_tag" --cleanup-tag --yes
+            done
+          fi
           latest_tag="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s -r 'add | map(select(.prerelease and ( .draft | not ) and .tag_name != "rebasing-latest" and any(.assets[]; .name == "latest.json"))) | sort_by(.published_at) | last | .tag_name // empty')"
           if [ -z "$latest_tag" ]; then
             echo "No prerelease updater manifest exists yet; skipping rolling manifest."
@@ -206,3 +212,7 @@ jobs:
             gh release create rebasing-latest --prerelease --title "Rebasing latest prerelease" --notes "Rolling updater manifest; generated from the newest published prerelease." --target "$GITHUB_SHA"
           fi
           gh release upload rebasing-latest "$RUNNER_TEMP/latest-manifest/latest.json" --clobber
+          mapfile -t old_nightlies < <(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s -r 'add | map(select(.prerelease and (.draft | not) and (.tag_name | startswith("nightly-")))) | sort_by(.published_at) | reverse | .[1:][] | .tag_name')
+          for old_tag in "${old_nightlies[@]}"; do
+            gh release delete "$old_tag" --cleanup-tag --yes
+          done
