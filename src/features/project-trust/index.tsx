@@ -38,9 +38,6 @@ function PathLine({ path }: { path: string }) {
 
 function TrustDialog() {
   const { path, folder, requireTrust } = usePrompt();
-  useEffect(() => {
-    void commands.logFrontend("info", `[project-trust] dialog ${JSON.stringify({ open: !!path, path, folder, requireTrust })}`);
-  }, [path, folder, requireTrust]);
   return (
     <Dialog
       open={!!path}
@@ -324,7 +321,6 @@ export function activate(): () => void {
         ? callDesktop<TrustStatus>("project_trust_status", { path })
         : call(commands.projectTrustStatus(path)));
       if (isCurrent?.() === false) return false;
-      void commands.logFrontend("info", `[project-trust] status ${JSON.stringify({ path, status, scope, requireTrust })}`);
       if (requireTrust) return promptForTrust(status, scope, true, isCurrent);
       if (status.decided) return true;
       return promptForTrust(status, scope, false, isCurrent);

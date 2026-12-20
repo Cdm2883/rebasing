@@ -1,4 +1,5 @@
 import { branchesByRepo } from "./multiRoot";
+import { vcsIcon } from "./vcsKind";
 /** Title bar branch widget (branch name + incoming / outgoing markers) + Branches popup. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import clsx from "clsx";

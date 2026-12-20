@@ -345,7 +345,6 @@ export function activate(): () => void {
     unsubSolution,
     unsubExcludes,
     unsubContentRoots,
-    unsubGradleRoots,
     () => contentRoots.forEach((d) => d()),
     disposeRoots,
     unsubRoots,

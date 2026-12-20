@@ -31,12 +31,7 @@ const MNEMONICS: Record<string, string> = {
   edit: "E",
   view: "V",
   navigate: "N",
-  code: "C",
-  refactor: "R",
-  build: "B",
-  run: "U",
   git: "S",
-  tools: "T",
   window: "W",
   help: "H",
 };
@@ -132,7 +127,9 @@ function withoutHidden(nodes: MenuNode[], hidden: readonly string[]): MenuNode[]
 
 async function loadMenus(): Promise<Submenu[]> {
   const model: MenuNode[] = await commands.menuModel().catch(() => []);
-  return withoutHidden(model, hiddenMenuEntries(undefined, useOtherVcsRoots.getState().present)).filter(isSubmenu);
+  return withoutHidden(model, hiddenMenuEntries(undefined, useOtherVcsRoots.getState().present))
+    .filter(isSubmenu)
+    .filter((menu) => !["code", "refactor", "build", "run", "tools"].includes(menu.id));
 }
 
 /** The right edges include the gaps between titles. Only reserve the chevron when needed. */

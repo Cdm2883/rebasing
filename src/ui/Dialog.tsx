@@ -1,5 +1,4 @@
 import {
-  createContext,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -11,14 +10,12 @@ import {
 import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { usePlatform } from "@/platform/platformInfo";
-import { Icon } from "./icons";
 import { Button, IconButton } from "./Button";
 import {
   FOCUSABLE,
   dismissPopups,
   onWindowDeactivate,
   openLayer,
-  topPopupElement,
   trapTab,
   type LayerHandle,
 } from "./popupState";
@@ -482,7 +479,7 @@ function DialogInner({
       layer.release();
       if (previous?.isConnected && restoreFocusRef.current?.() !== false) previous.focus({ preventScroll: true });
     };
-  }, [modeless, dismiss]);
+  }, [modeless]);
 
   const drag = (e: PointerEvent<HTMLDivElement>) => {
     if (
