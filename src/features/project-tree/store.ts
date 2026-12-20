@@ -156,7 +156,6 @@ export const VIEW_MODES: ReadonlyArray<[BuiltinViewMode, string]> = [
   ["projectFiles", "Project Files"],
   ["openFiles", "Open Files"],
   ["changedFiles", "All Changed Files"],
-  ["scratches", "Scratches and Consoles"],
 ];
 
 /** Modes listing just some files (expanded as they appear). */

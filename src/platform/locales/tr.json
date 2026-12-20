@@ -329,7 +329,6 @@
   "menu.refactor.pullMembersUp": "Üyeleri Üst Sınıfa Taşı…",
   "menu.refactor.pushMembersDown": "Üyeleri Alt Sınıfa Taşı…",
   "menu.refactor.rename": "Yeniden Adlandır…",
-  "menu.refactor.safeDelete": "Güvenli Sil…",
   "menu.refactor.thisMenu": "Bunu Yeniden Düzenle…",
   "menu.run": "Çalıştır",
   "menu.run.chooseConfig": "Çalıştır…",

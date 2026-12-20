@@ -5,7 +5,7 @@ import { useRowHeight } from "@/ui/density";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import clsx from "clsx";
 import { actionToggled, executeAction, executeActionFrom, getAction } from "@/platform/actions";
-import { onIdeEvent, type ProjectFileSet } from "@/platform/ipc";
+import { onIdeEvent } from "@/platform/ipc";
 import { tx as translate, useTx } from "@/platform/i18n";
 import {
   formatBinding,
@@ -28,7 +28,6 @@ import {
   SplitPanel,
   SplitHandle,
   SymbolBadge,
-  Select,
   Toggle,
   listNavigate,
   selectRow,
@@ -41,7 +40,7 @@ import {
 } from "@/ui";
 import { useFileDecoration } from "@/workbench/contributions";
 import { highlightTokens, languageForPath, type CodeToken } from "@/editor/markdown";
-import { badgeKind, basename, openInListOrder, openLocation, projectRoot, relDir } from "../common/open";
+import { badgeKind, basename, openInListOrder, openLocation, projectRoot } from "../common/open";
 import { parseLocationQuery } from "../common/query";
 import { useFormFactor } from "@/platform/formFactor";
 import { setTextSearchOption, useFindPopup } from "../find/store";
@@ -87,21 +86,11 @@ import { isImeKey } from "@/platform/ime";
 import { nativePath } from "@/platform/paths";
 import {
   materializedLibraryContainer,
-  sourceOriginArchiveName,
   sourceOriginContainer,
   useLibrarySourceOrigin,
   useLibrarySourceOrigins,
 } from "@/platform/libraryOrigin";
 import { isVirtualUri, virtualContainer } from "@/platform/virtualDocs";
-
-type SeScope = "allPlaces" | ProjectFileSet;
-
-const SE_SCOPES: Array<{ value: SeScope; label: string }> = [
-  { value: "allPlaces", label: "All Places" },
-  { value: "all", label: "Project Files" },
-  { value: "production", label: "Project Production Files" },
-  { value: "test", label: "Project Test Files" },
-];
 
 /** Keys the query field handles itself (`onKeyDown`), in every modifier combination. */
 const SEARCH_KEYS: ReadonlySet<string> = new Set(["Enter", "Tab", "ArrowUp", "ArrowDown", "PageUp", "PageDown"]);
@@ -154,7 +143,6 @@ function SearchEverywhereDialog() {
   const custom = isCustomTab(tab);
   const query = useSearchEverywhere((s) => s.query);
   const includeNonProject = useSearchEverywhere((s) => s.includeNonProject);
-  const fileSet = useSearchEverywhere((s) => s.fileSet);
   const session = useSearchEverywhere((s) => s.session);
   const ctx = useSearchEverywhere((s) => s.ctx);
   // A phone has no room for the preview, the scope options or the footer: just the query and its results.
@@ -190,7 +178,7 @@ function SearchEverywhereDialog() {
   const history = useRef({ pos: -1, draft: "" });
   const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
   const [byExt, setByExt] = useState<ReadonlyMap<string, string> | null>(null);
-  const needsLanguages = (tab === "files" || tab === "classes" || tab === "symbols") && filterActive(filters, tab);
+  const needsLanguages = tab === "files" && filterActive(filters, tab);
   useEffect(() => {
     if (!needsLanguages || byExt) return;
     let alive = true;
@@ -282,7 +270,6 @@ function SearchEverywhereDialog() {
       query: searchQuery,
       tab,
       includeNonProject,
-      fileSet: tab === "all" ? null : fileSet,
       filter,
       // IDEA: the Actions tab's "everywhere" checkbox is "Include disabled actions".
       includeDisabled: tab === "actions" ? includeNonProject : undefined,
@@ -296,7 +283,6 @@ function SearchEverywhereDialog() {
     searchQuery,
     tab,
     includeNonProject,
-    fileSet,
     filter,
     extra,
     endpointVersion,
@@ -697,23 +683,7 @@ function SearchEverywhereDialog() {
               }}
               label={tab === "actions" ? "Include disabled actions" : "Include non-project items"}
             />
-          ) : (
-            !custom && (
-              // IDEA's scope chooser of the Classes / Files / Symbols / Text tabs.
-              <Select<SeScope>
-                variant="ghost"
-                className={clsx(styles.include, styles.scope)}
-                value={includeNonProject ? "allPlaces" : fileSet}
-                options={SE_SCOPES}
-                onChange={(v) => {
-                  if (v === "allPlaces") setIncludeNonProject(true);
-                  else setIncludeNonProject(false, { fileSet: v });
-                  inputRef.current?.focus();
-                }}
-                aria-label="Search scope"
-              />
-            )
-          )}
+          ) : null}
           {!phone && (
             <IconButton
               icon="list"
@@ -1005,7 +975,7 @@ function ResultRow({
         />
       );
     case "symbol":
-      return <SymbolRow row={row} tone={tone} />;
+      return <EndpointRow row={row} tone={tone} />;
     case "action": {
       const shortcut = row.run ? "" : shortcutLabel(row.id);
       const toggled = row.run ? undefined : actionToggled(getAction(row.id));
@@ -1139,21 +1109,16 @@ function ResultPath({ path, className }: { path: string; className?: string }) {
   );
 }
 
-function SymbolRow({ row, tone }: { row: Extract<SeRow, { kind: "symbol" }>; tone: "strong" }) {
-  const origin = useLibrarySourceOrigin(row.path, !!row.lsp);
-  const rel = origin ? sourceOriginArchiveName(origin) : row.rel;
+function EndpointRow({ row, tone }: { row: Extract<SeRow, { kind: "symbol" }>; tone: "strong" }) {
+  const rel = row.rel;
   return (
     <>
-      <SymbolBadge kind={badgeKind(row.symbolKind, row.path, row.symbolFlavor)} className={styles.icon} />
+      <SymbolBadge kind={badgeKind(row.symbolKind, row.path)} className={styles.icon} />
       <span className={styles.main}>
         <HighlightedText className={styles.name} text={row.display} indices={row.indices} tone={tone} />
         {row.container && <span className={styles.location}>{row.container}</span>}
       </span>
-      {row.section === "classes" ? (
-        <ResultPath path={relDir(rel) || basename(rel)} className={styles.right} />
-      ) : (
-        <span className={styles.right}>{basename(rel)}</span>
-      )}
+      <span className={styles.right}>{basename(rel)}</span>
     </>
   );
 }

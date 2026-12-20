@@ -246,7 +246,6 @@ export const intellijWindows: Record<string, string[]> = {
   "vcs.newBranch": ["Ctrl+Alt+N"],
   "refactor.inline": ["Ctrl+Alt+N"],
   "refactor.move": ["F6"],
-  "refactor.safeDelete": ["Alt+Delete"],
   "refactor.extractInterface": [],
   "refactor.extractTypeAlias": [],
   "refactor.pullMembersUp": [],

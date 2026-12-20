@@ -184,8 +184,6 @@ export function showEditorContextMenu(slot: EditorSlot, e: MouseEvent): void {
         { kind: "action", action: "refactor.inline" },
         { kind: "action", action: "refactor.pullMembersUp" },
         { kind: "action", action: "refactor.pushMembersDown" },
-        { kind: "separator" },
-        { kind: "action", action: "refactor.safeDelete" },
       ],
     },
     { kind: "action", action: "code.generate", label: "Generate…" },
@@ -440,7 +438,6 @@ function openInMenu(path: string, lines?: { line: number; endLine?: number }): M
             },
           ]
         : []),
-      { kind: "action", action: "project.openInTerminal", arg: path, label: "Terminal" },
       { kind: "separator" },
       ...menuGroupItems("openIn", { paths: [path], ...lines }),
     ],

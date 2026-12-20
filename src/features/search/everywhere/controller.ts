@@ -9,12 +9,8 @@ import type { Action } from "@/platform/actions";
 import type {
   FileMatch,
   FileMatches,
-  ProjectFileSet,
   RequestId,
   SearchQuery,
-  SymbolFilter,
-  SymbolMatch,
-  WorkspaceSymbol,
 } from "@/platform/ipc";
 import type {
   DatabaseSearchObject,
@@ -38,15 +34,12 @@ import {
   matchOutsideFiles,
   matchSettings,
   mergeActionResults,
-  mergeSymbols,
   sectionsFor,
-  splitSymbolQuery,
   textItems,
   withoutWildcards,
   type OutsideFile,
   type SeItem,
   type SeTab,
-  type SymbolItem,
   type SectionId,
   type SectionState,
 } from "./model";
@@ -58,9 +51,6 @@ export interface SeDeps {
   /** Files outside the project index listed with its matches (Scratches). */
   outsideFiles?(): Promise<OutsideFile[]>;
   databaseObjects?(): Promise<DatabaseSearchObject[]>;
-  findSymbols(query: string, filter: SymbolFilter, limit: number): Promise<SymbolMatch[]>;
-  /** Optional language-server symbols; rejects with `unavailable` when no server. */
-  workspaceSymbols?(request: RequestId, query: string): Promise<WorkspaceSymbol[]>;
   /** Streams text matches; resolves when the search finished or was cancelled. */
   searchText(request: RequestId, query: SearchQuery, onFile: (f: FileMatches) => void): Promise<void>;
   cancel(request: RequestId): void;
@@ -73,8 +63,6 @@ export interface SeDeps {
   settings?(): Promise<SettingsSearchEntry[]>;
   root(): string | null;
   now(): number;
-  /** Whether `path` is in a root-based named scope ("Project Test Files" …). */
-  inFileSet?(set: ProjectFileSet, path: string): boolean;
   /** Endpoints of the project, for request-path matches. */
   routes?(): Promise<EndpointEntry[]>;
   categories?(): readonly SearchCategory[];
@@ -84,8 +72,6 @@ export interface SeRequest {
   query: string;
   tab: SeTab;
   includeNonProject: boolean;
-  /** "Project Production Files" / "Project Test Files"; unset or `all` = every project file. */
-  fileSet?: ProjectFileSet | null;
   /** The tab's funnel filter (file types, languages, kinds, file mask). */
   filter?: ResolvedFilter | null;
   /** Actions: list disabled ones too (unset = include them). */
@@ -148,7 +134,7 @@ export class SeController {
   }
 
   invalidateFiles() {
-    for (const id of ["files", "classes", "symbols", "text"] as const) this.signatures.delete(id);
+    for (const id of ["files", "text"] as const) this.signatures.delete(id);
   }
 
   run(req: SeRequest) {
@@ -182,7 +168,6 @@ export class SeController {
         req.query,
         req.tab,
         req.includeNonProject,
-        req.fileSet ?? "all",
         req.filter ?? null,
         req.includeDisabled ?? null,
         limit,
@@ -350,16 +335,10 @@ export class SeController {
           break;
         }
         case "files": {
-          const scope = this.scopeFilter(req);
           const filter = req.filter;
-          const keep =
-            scope || filter
-              ? (path: string) => (!scope || scope(path)) && (!filter || passesFilter(filter, path))
-              : null;
-          // Over-fetch so a narrowed scope still fills the section.
+          const keep = filter ? (path: string) => passesFilter(filter, path) : null;
+          // A file type filter and a `File.kt:42` query ask for files only.
           const want = keep ? limit * 4 + 1 : limit + 1;
-          // Directories rank with the files (equal scores: the file first); a file type filter
-          // and a `File.kt:42` query ask for files only.
           const withDirs = !!this.deps.findDirs && !!text && !filter && q.line === null;
           const search = async (query: string) => {
             const [indexed, dirs, outside] = await Promise.all([
@@ -388,12 +367,8 @@ export class SeController {
           );
           break;
         }
-        case "classes":
-        case "symbols":
-          await this.startSymbols(id, gen, text, limit, req);
-          break;
         case "database": {
-          const skip = this.scopeFilter(req) || req.filter?.excludedLanguages?.includes("sql");
+          const skip = req.filter?.excludedLanguages?.includes("sql");
           const objects = skip ? [] : await this.deps.databaseObjects?.();
           if (!this.isLive(id, gen)) return;
           const hits = matchDatabaseObjects(objects ?? [], text);
@@ -401,7 +376,7 @@ export class SeController {
           break;
         }
         case "endpoints":
-          await this.startEndpoints(id, gen, text, limit, req);
+          await this.startEndpoints(id, gen, text, limit);
           break;
         case "actions": {
           const hits = matchActions(this.deps.actions(), text, {
@@ -430,95 +405,10 @@ export class SeController {
     }
   }
 
-  /** Project endpoints by request path (`/menu/search`), ranked in memory. */
-  private async startEndpoints(id: SectionId, gen: number, text: string, limit: number, req: SeRequest) {
+  private async startEndpoints(id: SectionId, gen: number, text: string, limit: number) {
     const routes = (await this.deps.routes?.().catch((): EndpointEntry[] => [])) ?? [];
     const { items, hasMore } = matchRoutes(routes, text, limit);
-    const keep = this.scopeFilter(req);
-    this.set(id, gen, keep ? items.filter((i) => keep(i.path)) : items, hasMore, false);
-  }
-
-  private async startSymbols(id: "classes" | "symbols", gen: number, text: string, limit: number, req: SeRequest) {
-    const typesOnly = id === "classes";
-    const opts = {
-      root: this.deps.root(),
-      includeNonProject: req.includeNonProject,
-      typesOnly,
-      excludeTypes: !typesOnly && req.tab === "all",
-      limit,
-    };
-    const filter = req.filter;
-    // Over-fetch in the All tab (types are filtered out of Symbols there) and under a filter.
-    const fetch = filter ? limit * 4 + 1 : opts.excludeTypes ? limit * 2 + 1 : limit + 1;
-    let index: SymbolMatch[] = [];
-    let lsp: WorkspaceSymbol[] = [];
-    let indexDone = false;
-    let lspDone = !this.deps.workspaceSymbols;
-    const keep = this.scopeFilter(req);
-    const mergeOpts = { ...opts, limit: filter ? fetch : limit };
-    const shown = (items: SymbolItem[]) =>
-      items.filter((i) => (!keep || keep(i.path)) && (!filter || passesFilter(filter, i.path, i.symbolKind)));
-    // As Files does: when nothing is shown for the query as typed, search again without its `*` wildcards.
-    const bare = withoutWildcards(text);
-    const shows = (idx: readonly SymbolMatch[], srv: readonly WorkspaceSymbol[]) =>
-      shown(mergeSymbols(idx, srv, text, mergeOpts).items).length > 0;
-    let indexBare: SymbolMatch[] | null = null;
-    const publish = () => {
-      let used = index;
-      let merged = mergeSymbols(index, lsp, text, mergeOpts);
-      let passed = shown(merged.items);
-      if (!passed.length && bare !== null) {
-        used = indexBare ?? index;
-        merged = mergeSymbols(used, lsp, bare, mergeOpts);
-        passed = shown(merged.items);
-      }
-      const items = filter ? passed.slice(0, limit) : passed;
-      this.set(
-        id,
-        gen,
-        items,
-        merged.hasMore || used.length >= fetch || passed.length > items.length,
-        !(indexDone && lspDone),
-      );
-    };
-    const ws = this.deps.workspaceSymbols;
-    // Servers match names, not `Class::method`: ask for the name and filter by container.
-    const askServer = (query: string) => ws!(this.track(id), splitSymbolQuery(query).name || query);
-    const lspPromise = ws
-      ? askServer(text)
-          .then(async (r) => {
-            const retry =
-              bare !== null &&
-              !shows([], r) &&
-              (splitSymbolQuery(bare).name || bare) !== (splitSymbolQuery(text).name || text);
-            lsp = retry && this.isLive(id, gen) ? [...r, ...(await askServer(bare).catch(() => []))] : r;
-          })
-          .catch(() => {
-            /* no language server / cancelled */
-          })
-          .finally(() => {
-            lspDone = true;
-            if (indexDone) publish();
-          })
-      : Promise.resolve();
-    try {
-      index = await this.deps.findSymbols(text, typesOnly ? "types" : "all", fetch);
-      if (bare !== null && !shows(index, []) && this.isLive(id, gen))
-        indexBare = await this.deps.findSymbols(bare, typesOnly ? "types" : "all", fetch);
-    } catch {
-      index = [];
-    }
-    indexDone = true;
-    publish();
-    await lspPromise;
-  }
-
-  /** Path filter of a root-based scope, or null when every project file counts. */
-  private scopeFilter(req: SeRequest): ((path: string) => boolean) | null {
-    const set = req.fileSet;
-    const inSet = this.deps.inFileSet;
-    if (!set || set === "all" || req.includeNonProject || !inSet) return null;
-    return (path) => inSet(set, path);
+    this.set(id, gen, items, hasMore, false);
   }
 
   private async startText(id: SectionId, gen: number, text: string, limit: number, req?: SeRequest) {
@@ -536,7 +426,7 @@ export class SeController {
       wholeWord: req?.filter?.wholeWord ?? false,
       include: req?.filter?.mask ? [req.filter.mask] : [],
       exclude: [],
-      scope: req?.fileSet && req.fileSet !== "all" ? { kind: "fileSet", set: req.fileSet } : { kind: "project" },
+      scope: { kind: "project" },
       maxMatches: limit + 1,
     };
     await this.deps.searchText(request, query, (f) => {

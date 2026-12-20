@@ -108,7 +108,6 @@ const APPEARANCE_OPTIONS: Array<[ToggleOption, string]> = [
   ["showHidden", "Show Hidden Files"],
   ["showExcluded", "Show Excluded Files"],
   ["showMembers", "Show Members"],
-  ["showScratches", "Show Scratches and Consoles"],
   ["showRootPaths", "Show Root Paths"],
   ["showFileDetails", "File Details"],
   ["horizontalScroll", "Horizontal Scrolling"],

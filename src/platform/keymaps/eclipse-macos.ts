@@ -169,7 +169,6 @@ export const eclipseMacos: Record<string, string[]> = {
   "debug.markObject": [],
   "code.cyclicExpandWord": ["Ctrl+."],
   "code.cyclicExpandWordBackward": [],
-  "refactor.safeDelete": [],
   "navigate.selectIn": ["Alt+Meta+W"],
   "navigate.findAction": ["Meta+3"],
   "vcs.rollback": ["Ctrl+Shift+Alt+Z"],

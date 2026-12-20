@@ -3,12 +3,12 @@
  * languages / symbol kinds or the Text tab's file mask.
  * Changes apply immediately and are remembered per tab.
  */
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTx } from "@/platform/i18n";
 import { Button, Checkbox, Icon, Input, Popup, T, fileIconName, type PopupAnchor } from "@/ui";
 import { listNavigate } from "@/ui/List";
 import { recentMasks, refreshProjectMasks, useProjectMasks } from "../find/store";
-import { KIND_LABELS, kindsFor, type FilterTab, type SeFilters } from "./filters";
+import { type FilterTab, type SeFilters } from "./filters";
 import { loadLanguages } from "./deps";
 import { setSearchEverywhereFilter } from "./store";
 import styles from "./SearchEverywhere.module.css";
@@ -111,14 +111,6 @@ export function FilterPopup({
       alive = false;
     };
   }, [tab]);
-  const kinds = useMemo<Option[]>(
-    () =>
-      tab === "classes" || tab === "symbols"
-        ? kindsFor(tab).map((k) => ({ id: k, label: KIND_LABELS[k] ?? k, icon: `symbol-${k}`, translate: true }))
-        : [],
-    [tab],
-  );
-
   return (
     <Popup
       open
@@ -131,28 +123,13 @@ export function FilterPopup({
     >
       {tab === "text" ? (
         <MaskFilter mask={filters.text.mask} onClose={onClose} />
-      ) : tab === "files" ? (
+      ) : (
         <Checklist
           title="File Types"
           options={languages}
           excluded={filters.files.languages}
           onChange={(languages) => setSearchEverywhereFilter("files", { languages })}
         />
-      ) : (
-        <>
-          <Checklist
-            title={tab === "classes" ? "Kinds" : "Symbol Kinds"}
-            options={kinds}
-            excluded={filters[tab].kinds}
-            onChange={(k) => setSearchEverywhereFilter(tab, { ...filters[tab], kinds: k })}
-          />
-          <Checklist
-            title="Languages"
-            options={languages}
-            excluded={filters[tab].languages}
-            onChange={(l) => setSearchEverywhereFilter(tab, { ...filters[tab], languages: l })}
-          />
-        </>
       )}
     </Popup>
   );

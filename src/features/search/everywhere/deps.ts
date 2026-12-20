@@ -1,7 +1,6 @@
 import { allActions, isActionEnabled } from "@/platform/actions";
 import type { ContextKeys } from "@/platform/context";
 import { call, commands, nextRequestId, type LanguageInfo } from "@/platform/ipc";
-import { inFileSet } from "@/platform/projectRoots";
 import {
   type DatabaseSearchIndex,
   maybeDatabaseService,
@@ -31,8 +30,6 @@ export function ipcDeps(ctx: ContextKeys): SeDeps {
     // Listed once per popup: scratch files are few and change only through the IDE.
     outsideFiles: () => (outside ??= listScratchFiles(database)),
     databaseObjects: async () => (await database())?.objects ?? [],
-    findSymbols: (q, filter, limit) => call(commands.findSymbols(q, filter, limit)),
-    workspaceSymbols: async () => [],
     searchText: async (request, query, onFile) => {
       await streamSearch(request, query, onFile);
     },
@@ -51,7 +48,6 @@ export function ipcDeps(ctx: ContextKeys): SeDeps {
     settings: searchableSettings,
     root: projectRoot,
     now: () => performance.now(),
-    inFileSet: (set, path) => inFileSet(set, path),
     routes: () => searchEndpoints(projectRoot()),
     categories: searchCategories,
   };
@@ -59,7 +55,7 @@ export function ipcDeps(ctx: ContextKeys): SeDeps {
 
 let languages: Promise<LanguageInfo[]> | null = null;
 
-/** The backend's language list (file types of the Files / Symbols filters), loaded once. */
+/** The backend's language list for file type filters, loaded once. */
 export function loadLanguages(): Promise<LanguageInfo[]> {
   return (languages ??= commands.languages().catch(() => {
     languages = null;

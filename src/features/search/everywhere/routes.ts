@@ -1,7 +1,7 @@
 /** Request-path and controller-method ranking for Search Everywhere. */
 import type { EndpointEntry } from "@/workbench/contributions";
 import { matchText } from "../common/rank";
-import type { SymbolItem } from "./model";
+import type { EndpointItem } from "./model";
 
 const HTTP_METHODS = new Set(["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE"]);
 
@@ -10,7 +10,7 @@ const strip = (s: string) => s.replace(/^\/+|\/+$/g, "");
 /** Lower-cases without changing the length, so match indices address the display text: "İ" is the only letter that grows ("i̇"). */
 const lower = (s: string) => s.replaceAll("İ", "I").toLowerCase();
 
-function item(r: EndpointEntry, indices: number[], score: number): SymbolItem {
+function item(r: EndpointEntry, indices: number[], score: number): EndpointItem {
   const display = `${r.method} ${r.url}`;
   return {
     kind: "symbol",
@@ -38,7 +38,7 @@ export function matchRoutes(
   routes: readonly EndpointEntry[],
   query: string,
   limit: number,
-): { items: SymbolItem[]; hasMore: boolean } {
+): { items: EndpointItem[]; hasMore: boolean } {
   const text = query.trim();
   if (!text || !routes.length) return { items: [], hasMore: false };
   const words = text.split(/\s+/);
@@ -48,7 +48,7 @@ export function matchRoutes(
   const wantPath = lower(strip(rest));
   const wantName = lower(rest);
 
-  const hits: { item: SymbolItem; score: number }[] = [];
+  const hits: { item: EndpointItem; score: number }[] = [];
   for (const r of routes) {
     if (method && r.method !== "*" && r.method !== method) continue;
     const target = lower(strip(r.url));

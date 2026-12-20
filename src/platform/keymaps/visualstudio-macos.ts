@@ -124,7 +124,6 @@ export const visualStudioMacos: Record<string, string[]> = {
   "refactor.inline": ["Meta+R I", "Meta+R Meta+I"],
   "refactor.move": ["Meta+R O", "Meta+R Meta+O"],
   "refactor.rename": ["Meta+R R", "Meta+R Meta+R"],
-  "refactor.safeDelete": ["Meta+R D", "Meta+R Meta+D", "Alt+Delete"],
   "refactor.thisMenu": ["Shift+Meta+R"],
   "run.chooseConfig": ["Alt+Shift+Meta+R"],
   "run.debug": ["Alt+F5"],

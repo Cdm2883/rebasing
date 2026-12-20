@@ -332,7 +332,6 @@
   "menu.refactor.pullMembersUp": "Поднять члены вверх…",
   "menu.refactor.pushMembersDown": "Опустить члены вниз…",
   "menu.refactor.rename": "Переименовать…",
-  "menu.refactor.safeDelete": "Безопасное удаление…",
   "menu.refactor.thisMenu": "Рефакторинг этого…",
   "menu.run": "Запуск",
   "menu.run.chooseConfig": "Запустить…",

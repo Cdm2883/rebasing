@@ -481,7 +481,7 @@ export const openideaTheme = EditorView.theme({
     boxSizing: "border-box",
     backgroundColor: "var(--bg-editor, var(--bg-island, var(--bg-app)))",
     borderBottom: "1px solid var(--editor-gutter-border)",
-    boxShadow: "0 2px 5px -1px color-mix(in srgb, var(--fg-strong) 8%, transparent)",
+    boxShadow: "0 1px 3px -1px color-mix(in srgb, var(--fg-strong) 8%, transparent)",
     overflow: "hidden",
     cursor: "default",
   },

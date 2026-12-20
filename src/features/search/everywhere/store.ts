@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { getContext, type ContextKeys } from "@/platform/context";
 import { projectKey } from "@/platform/search";
 import { loadJson, saveJson } from "../common/open";
-import type { ProjectFileSet } from "@/platform/ipc";
 import type { SeTab } from "./model";
 import { DEFAULT_FILTERS, sanitizeFilters, type FilterTab, type SeFilters } from "./filters";
 
@@ -11,8 +10,6 @@ interface SeState {
   tab: SeTab;
   query: string;
   includeNonProject: boolean;
-  /** Scope of the Classes / Files / Symbols / Text tabs when not "All Places". */
-  fileSet: ProjectFileSet;
   /** Context keys captured when the dialog opened (action enablement is judged against the editor, not the popup). */
   ctx: ContextKeys;
   /** Bumped on every (re)open so the field re-selects its text. */
@@ -51,7 +48,6 @@ export const useSearchEverywhere = create<SeState>(() => ({
   tab: "all",
   query: "",
   includeNonProject: false,
-  fileSet: "all",
   ctx: {},
   session: 0,
   preview: loadJson<unknown>(PREVIEW_KEY, false) === true,
@@ -150,7 +146,7 @@ interface HistoryEntry {
   query: string;
 }
 
-/** The open project's history: it names the project's own symbols and files. */
+/** The open project's history names its recently opened files and actions. */
 function loadHistory(): HistoryEntry[] {
   const v = loadJson<unknown>(projectKey(HISTORY_KEY), []);
   return Array.isArray(v)

@@ -330,7 +330,6 @@
   "menu.refactor.pullMembersUp": "上拉成員…",
   "menu.refactor.pushMembersDown": "下推成員…",
   "menu.refactor.rename": "重新命名…",
-  "menu.refactor.safeDelete": "安全刪除…",
   "menu.refactor.thisMenu": "重構此項…",
   "menu.run": "執行",
   "menu.run.chooseConfig": "執行…",

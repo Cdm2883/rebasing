@@ -653,7 +653,6 @@ pub fn spec(os: Os) -> Vec<Entry> {
             SEP,
             act("refactor.move", "Move…"),
             act("project.copyElement", "Copy…"),
-            act("refactor.safeDelete", "Safe Delete…"),
         ],
     ));
 

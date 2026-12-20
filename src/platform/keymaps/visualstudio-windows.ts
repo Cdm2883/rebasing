@@ -134,7 +134,6 @@ export const visualStudioWindows: Record<string, string[]> = {
   "refactor.inline": ["Ctrl+R I", "Ctrl+R Ctrl+I"],
   "refactor.move": ["Ctrl+R O", "Ctrl+R Ctrl+O"],
   "refactor.rename": ["Ctrl+R R", "Ctrl+R Ctrl+R"],
-  "refactor.safeDelete": ["Ctrl+R D", "Ctrl+R Ctrl+D", "Alt+Delete"],
   "refactor.thisMenu": ["Ctrl+Shift+R"],
   "run.chooseConfig": ["Ctrl+Alt+Shift+R"],
   "run.debug": ["Alt+F5"],

@@ -63,7 +63,6 @@ export const resharperWindows: Record<string, string[]> = {
   "refactor.inline": ["Ctrl+Alt+N"],
   "refactor.move": ["F6"],
   "refactor.rename": ["F2"],
-  "refactor.safeDelete": ["Alt+Delete"],
   "toolwindow.find": ["Alt+3", "Ctrl+Alt+U"],
   "toolwindow.jumpToLast": ["Ctrl+Alt+Backspace", "Alt+Shift+F6"],
   "toolwindow.project": ["Alt+1"],

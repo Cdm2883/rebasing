@@ -261,7 +261,6 @@
   "menu.refactor.pullMembersUp": "Subir miembros a la superclase…",
   "menu.refactor.pushMembersDown": "Bajar miembros a la subclase…",
   "menu.refactor.rename": "Renombrar…",
-  "menu.refactor.safeDelete": "Eliminación segura…",
   "menu.refactor.thisMenu": "Refactorizar esto…",
   "menu.run": "Ejecutar",
   "menu.run.chooseConfig": "Ejecutar…",

@@ -261,7 +261,6 @@
   "menu.refactor.pullMembersUp": "Przenieś składowe wyżej…",
   "menu.refactor.pushMembersDown": "Przenieś składowe niżej…",
   "menu.refactor.rename": "Zmień nazwę…",
-  "menu.refactor.safeDelete": "Bezpieczne usuwanie…",
   "menu.refactor.thisMenu": "Refaktoryzuj to…",
   "menu.run": "Uruchom",
   "menu.run.chooseConfig": "Uruchom…",

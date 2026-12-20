@@ -260,7 +260,6 @@
   "menu.refactor.pullMembersUp": "Remonter les membres…",
   "menu.refactor.pushMembersDown": "Descendre les membres…",
   "menu.refactor.rename": "Renommer…",
-  "menu.refactor.safeDelete": "Suppression sûre…",
   "menu.refactor.thisMenu": "Refactoriser ceci…",
   "menu.run": "Exécuter",
   "menu.run.chooseConfig": "Exécuter…",

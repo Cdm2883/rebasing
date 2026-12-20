@@ -4,7 +4,7 @@ import { argKeys, executeAction, getAction } from "@/platform/actions";
 import type { PathKind } from "@/platform/copyPath";
 import { getContext } from "@/platform/context";
 import { canOpenWithSystemApp, canRevealInFileManager, fileManagerName } from "@/platform/fileManager";
-import { formatBinding, hostBinding, isMacHost, shortcutLabel } from "@/platform/keymap";
+import { formatBinding, hostBinding, shortcutLabel } from "@/platform/keymap";
 import { effectiveContentRoots, validateProjectStructure } from "@/platform/languageSettings";
 import { relativePath, useProject } from "@/platform/project";
 import { useBuildPresentation } from "@/platform/projectPresentation";
@@ -355,12 +355,6 @@ export function contextMenuItems(
         run: () => openCopyDialog(nonRoot),
       },
       nonRoot.length > 0 && { kind: "separator" },
-      nonRoot.length > 0 && {
-        id: "safeDelete",
-        label: "Safe Delete…",
-        shortcut: formatBinding(isMacHost() ? "Meta+Backspace" : "Delete"),
-        run: () => void deleteSelection(nodes),
-      },
     ]),
     {
       id: "delete",
@@ -393,9 +387,6 @@ export function contextMenuItems(
           icon: "external-link",
           run: () => void openWithAssociatedApp(files),
         },
-      folder && getAction("terminal.openAt")
-        ? { id: "terminal", label: "Terminal", icon: "terminal", run: () => void delegate("terminal.openAt", folder) }
-        : null,
       { kind: "separator" },
       ...menuGroupItems("openIn", menuGroupContext(nodes)),
     ]),

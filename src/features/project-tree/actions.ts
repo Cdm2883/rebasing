@@ -174,9 +174,6 @@ export function selectInTargets(path: string): MenuItem[] {
     ...(canRevealInFileManager()
       ? [{ label: revealLabel(), icon: "external-link", run: () => void revealInFinder(nodesFrom(path)) }]
       : []),
-    ...(getAction("terminal.openAt")
-      ? [{ label: "Terminal", icon: "terminal", run: () => void delegate("terminal.openAt", parentOf(path)) }]
-      : []),
   ];
 }
 
@@ -592,17 +589,6 @@ export function registerProjectActions(): () => void {
       when: OPEN,
       keywords: ["open with", "default application", "system application", "external"],
       run: ({ arg }) => void openWithAssociatedApp(nodesFrom(contextTarget(arg))),
-    },
-    {
-      id: "project.openInTerminal",
-      title: "Open in Terminal",
-      category: "Project View",
-      icon: "terminal",
-      when: OPEN,
-      run: ({ arg }) => {
-        const dir = folderFrom(contextTarget(arg));
-        if (dir) delegate("terminal.openAt", dir);
-      },
     },
     {
       id: "project.findInFolder",

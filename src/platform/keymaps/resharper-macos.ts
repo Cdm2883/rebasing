@@ -57,7 +57,6 @@ export const resharperMacos: Record<string, string[]> = {
   "refactor.inline": ["Alt+Meta+N"],
   "refactor.move": ["F6"],
   "refactor.rename": ["F2"],
-  "refactor.safeDelete": ["Alt+Delete"],
   "refactor.thisMenu": ["Shift+Meta+R"],
   "toolwindow.find": ["Meta+3", "Alt+Meta+U"],
   "toolwindow.project": ["Meta+1"],

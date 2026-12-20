@@ -259,7 +259,6 @@
   "menu.refactor.inline": "Substituir ocorrências (Inline)…",
   "menu.refactor.move": "Mover…",
   "menu.refactor.rename": "Renomear…",
-  "menu.refactor.safeDelete": "Exclusão segura…",
   "menu.refactor.thisMenu": "Refatorar este…",
   "menu.run": "Executar",
   "menu.run.chooseConfig": "Executar…",

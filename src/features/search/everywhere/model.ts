@@ -3,7 +3,7 @@
  * and the flat row list (section headers + "more" rows) the dialog renders.
  */
 import type { Action } from "@/platform/actions";
-import type { FileMatch, LineMatch, SymbolMatch, TypeFlavor, WorkspaceSymbol } from "@/platform/ipc";
+import type { FileMatch, LineMatch } from "@/platform/ipc";
 import {
   type DatabaseSearchObject,
   searchCategories,
@@ -11,13 +11,11 @@ import {
   type SettingsSearchEntry,
 } from "@/workbench/contributions";
 import { tx } from "@/platform/i18n";
-import { basename, isTypeKind, relDir, symbolDisplayName } from "../common/open";
+import { basename, relDir } from "../common/open";
 import { byScore, matchText } from "../common/rank";
 import { wordMatch } from "@/ui";
-import { materializedLibraryContainer } from "@/platform/libraryOrigin";
-import { isVirtualUri, virtualContainer } from "@/platform/virtualDocs";
 
-export type SeTab = "all" | "classes" | "files" | "symbols" | "endpoints" | "actions" | "text" | SearchCategoryId;
+export type SeTab = "all" | "files" | "endpoints" | "actions" | "text" | SearchCategoryId;
 export const isCustomTab = (tab: string): tab is SearchCategoryId => tab.startsWith("plugin:");
 export function searchTabs(): ReadonlyArray<{ id: SeTab; label: string }> {
   return [...TABS, ...searchCategories().map((c) => ({ id: c.id, label: c.title }))];
@@ -28,9 +26,7 @@ export function sectionTitle(id: SectionId): string {
 export type SectionId =
   | "recent"
   | "recentActions"
-  | "classes"
   | "files"
-  | "symbols"
   | "database"
   | "endpoints"
   | "actions"
@@ -39,9 +35,7 @@ export type SectionId =
 
 export const TABS: ReadonlyArray<{ id: SeTab; label: string }> = [
   { id: "all", label: "All" },
-  { id: "classes", label: "Classes" },
   { id: "files", label: "Files" },
-  { id: "symbols", label: "Symbols" },
   { id: "endpoints", label: "Endpoints" },
   { id: "actions", label: "Actions" },
   { id: "text", label: "Text" },
@@ -50,9 +44,7 @@ export const TABS: ReadonlyArray<{ id: SeTab; label: string }> = [
 export const SECTION_ORDER: readonly SectionId[] = [
   "recent",
   "recentActions",
-  "classes",
   "files",
-  "symbols",
   "database",
   "endpoints",
   "actions",
@@ -62,9 +54,7 @@ export const SECTION_ORDER: readonly SectionId[] = [
 export const SECTION_TITLES: Record<Exclude<SectionId, SearchCategoryId>, string> = {
   recent: "Recent Files",
   recentActions: "Recent Actions",
-  classes: "Classes",
   files: "Files",
-  symbols: "Symbols",
   database: "Database",
   endpoints: "Endpoints",
   actions: "Actions",
@@ -86,7 +76,6 @@ export function sectionsFor(tab: SeTab, emptyQuery: boolean): SectionId[] {
         return [];
     }
   }
-  if (tab === "symbols") return ["symbols", "database"];
   return tab === "all" ? [...MIXED] : [tab];
 }
 
@@ -110,23 +99,19 @@ export interface FileItem {
   folder?: boolean;
 }
 
-export interface SymbolItem {
+export interface EndpointItem {
   kind: "symbol";
   key: string;
   name: string;
   display: string;
   symbolKind: string;
-  /** Kotlin `object`, `annotation class` or `abstract class` (the kind is `class`). */
-  symbolFlavor?: TypeFlavor | null;
   container: string | null;
   path: string;
   rel: string;
   line: number;
   col: number;
   indices: number[];
-  /** From the language server rather than the index. */
-  lsp?: boolean;
-  /** Pre-computed relevance (endpoints: the request path matched `n` segments up). */
+  /** Pre-computed relevance for endpoint matching. */
   score?: number;
 }
 
@@ -191,7 +176,7 @@ export interface SettingItem {
   score: number;
 }
 
-export type SeItem = FileItem | SymbolItem | ActionItem | TextItem | SettingItem;
+export type SeItem = FileItem | EndpointItem | ActionItem | TextItem | SettingItem;
 
 export type SeRow =
   | { kind: "section"; key: string; section: SectionId; title: string }
@@ -282,116 +267,6 @@ export function matchOutsideFiles(files: readonly OutsideFile[], query: string):
 export function folderItem(m: Pick<FileMatch, "path" | "relPath" | "indices">): FileItem {
   const rel = m.relPath.replace(/\/$/, "");
   return { ...fileItem({ ...m, relPath: rel }), key: `d:${m.path}`, folder: true };
-}
-
-export function symbolItem(m: SymbolMatch): SymbolItem {
-  return {
-    kind: "symbol",
-    key: `s:${m.path}:${m.range.start.line}:${m.range.start.col}:${m.name}`,
-    name: m.name,
-    display: symbolDisplayName(m.name, m.kind),
-    symbolKind: m.kind,
-    symbolFlavor: m.flavor,
-    container: m.container,
-    path: m.path,
-    rel: m.relPath,
-    line: m.range.start.line,
-    col: m.range.start.col,
-    indices: m.indices,
-  };
-}
-
-const isExact = (name: string, query: string) => name.toLowerCase() === query.trim().toLowerCase();
-
-/**
- * A qualified symbol query, as the symbol index reads it: `Foo.bar`, `Foo::bar`, `Foo#bar`
- * (container `Foo`, name `bar`). Whitespace is ignored; a longer qualifier keeps its last part.
- */
-export function splitSymbolQuery(query: string): { container: string | null; name: string } {
-  const q = query.replace(/\s+/g, "");
-  for (const sep of ["::", "#", "."]) {
-    const at = q.lastIndexOf(sep);
-    if (at > 0) {
-      const container = q.slice(0, at);
-      return { container: container.split(/[.:#]/).filter(Boolean).pop() ?? container, name: q.slice(at + sep.length) };
-    }
-  }
-  return { container: null, name: query };
-}
-
-/** The last segment of a language server's container name (`App\Models\Category` -> `Category`). */
-const containerTail = (container: string) =>
-  container
-    .split(/[\\/.:#]/)
-    .filter(Boolean)
-    .pop() ?? container;
-
-const dedupeKey = (path: string, line: number, name: string) => `${path}\u0000${line}\u0000${name}`;
-
-/**
- * Index results keep the backend's order; language-server symbols that the
- * index doesn't know are scored locally and appended (or interleaved when they
- * clearly match better, e.g. an exact name hit).
- */
-/** A library class (`jdt://`, `jar:`, or java-analyzer cache) by its archive or JDK module, e.g. `spring-boot-4.1.1.jar`. */
-function libraryLocation(path: string): string {
-  if (isVirtualUri(path)) return virtualContainer(path).split(" › ")[0] ?? path;
-  const container = materializedLibraryContainer(path);
-  return container ? (container.split(" › ")[0] ?? container) : path;
-}
-
-export function mergeSymbols(
-  index: readonly SymbolMatch[],
-  lsp: readonly WorkspaceSymbol[],
-  query: string,
-  opts: { root: string | null; includeNonProject: boolean; typesOnly: boolean; excludeTypes: boolean; limit: number },
-): { items: SymbolItem[]; hasMore: boolean } {
-  const keep = (kind: string) => (opts.typesOnly ? isTypeKind(kind) : opts.excludeTypes ? !isTypeKind(kind) : true);
-  const seen = new Set<string>();
-  const scored: Array<{ item: SymbolItem; score: number }> = [];
-  index.forEach((m, i) => {
-    if (!keep(m.kind)) return;
-    const k = dedupeKey(m.path, m.range.start.line, m.name);
-    if (seen.has(k)) return;
-    seen.add(k);
-    // Backend order is authoritative within each tier (exact name / other).
-    scored.push({ item: symbolItem(m), score: (isExact(m.name, query) ? 4000 : 3000) - i });
-  });
-  const qualified = splitSymbolQuery(query);
-  for (const s of lsp) {
-    if (!keep(s.kind)) continue;
-    const path = s.location.path;
-    const inProject = !!opts.root && (path === opts.root || path.startsWith(opts.root + "/"));
-    if (!inProject && !opts.includeNonProject) continue;
-    const line = s.location.range.start.line;
-    const k = dedupeKey(path, line, s.name);
-    if (seen.has(k)) continue;
-    const hit = matchText(s.name, qualified.name);
-    if (!hit) continue;
-    if (qualified.container && !(s.container && matchText(containerTail(s.container), qualified.container))) continue;
-    seen.add(k);
-    const rel = opts.root && inProject ? path.slice(opts.root.length + 1) : libraryLocation(path);
-    scored.push({
-      item: {
-        kind: "symbol",
-        key: `s:${path}:${line}:${s.location.range.start.col}:${s.name}`,
-        name: s.name,
-        display: symbolDisplayName(s.name, s.kind),
-        symbolKind: s.kind,
-        container: s.container,
-        path,
-        rel,
-        line,
-        col: s.location.range.start.col,
-        indices: hit.indices,
-        lsp: true,
-      },
-      // Exact LSP hits follow exact index hits but beat fuzzy ones.
-      score: isExact(s.name, qualified.name) ? 3500 : hit.score,
-    });
-  }
-  const sorted = byScore(scored).map((s) => s.item);
-  return { items: sorted.slice(0, opts.limit), hasMore: sorted.length > opts.limit };
 }
 
 export function matchActions(
@@ -533,7 +408,7 @@ export function textItems(path: string, rel: string, matches: readonly LineMatch
 // Rows
 
 /** Sections the All tab mixes into one relevance-ordered list. */
-const MIXED: readonly SectionId[] = ["classes", "files", "symbols", "database", "endpoints", "actions", "text"];
+const MIXED: readonly SectionId[] = ["files", "database", "endpoints", "actions", "text"];
 
 /**
  * Weight of a text hit: a literal substring in a line ranks below name
@@ -542,7 +417,7 @@ const MIXED: readonly SectionId[] = ["classes", "files", "symbols", "database", 
 export const TEXT_WEIGHT = 350;
 
 /**
- * A Files, Classes or Symbols query without IDEA's `*` wildcard, when it has one and a name is
+ * A Files query without IDEA's `*` wildcard, when it has one and a name is
  * left to search for. Those searches match a subsequence already, so `*` needs no character of its
  * own; the query as typed is searched first, so a name that really contains `*` is still found.
  */

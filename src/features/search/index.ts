@@ -326,14 +326,6 @@ export function activate(): void | (() => void) {
         run: se("all"),
       },
       {
-        id: "navigate.gotoClass",
-        title: "Go to Class…",
-        category: "Navigate",
-        keywords: ["type", "interface", "struct"],
-        when: "projectOpen",
-        run: se("classes"),
-      },
-      {
         id: "navigate.gotoFile",
         title: "Go to File…",
         category: "Navigate",
@@ -341,14 +333,6 @@ export function activate(): void | (() => void) {
         keywords: ["open file"],
         when: "projectOpen",
         run: se("files"),
-      },
-      {
-        id: "navigate.gotoSymbol",
-        title: "Go to Symbol…",
-        category: "Navigate",
-        keywords: ["function", "method", "field"],
-        when: "projectOpen",
-        run: se("symbols"),
       },
       {
         // The request mappings the IDE indexed (Search Everywhere's Endpoints): type a URL, open its

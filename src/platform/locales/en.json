@@ -353,7 +353,6 @@
   "menu.refactor.pullMembersUp": "Pull Members Up…",
   "menu.refactor.pushMembersDown": "Push Members Down…",
   "menu.refactor.rename": "Rename…",
-  "menu.refactor.safeDelete": "Safe Delete…",
   "menu.refactor.thisMenu": "Refactor This…",
   "menu.run": "Run",
   "menu.run.chooseConfig": "Run…",

@@ -219,7 +219,6 @@ export const vscodeMacos: Record<string, string[]> = {
   "refactor.extractParameter": [],
   "refactor.inline": [],
   "refactor.move": [],
-  "refactor.safeDelete": [],
   "refactor.extractInterface": [],
   "refactor.extractTypeAlias": [],
   "refactor.pullMembersUp": [],

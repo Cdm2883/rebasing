@@ -353,7 +353,6 @@
   "menu.refactor.pullMembersUp": "上拉成员…",
   "menu.refactor.pushMembersDown": "下推成员…",
   "menu.refactor.rename": "重命名…",
-  "menu.refactor.safeDelete": "安全删除…",
   "menu.refactor.thisMenu": "重构此项…",
   "menu.run": "运行",
   "menu.run.chooseConfig": "运行…",

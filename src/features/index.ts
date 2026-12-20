@@ -10,6 +10,7 @@ import { activate as welcome } from "./welcome";
 import { activate as projectTree } from "./project-tree";
 import { activate as search } from "./search";
 import { activate as vcs } from "./vcs";
+import { activate as github } from "./github";
 import { activate as settings } from "./settings";
 import { activate as app } from "./app";
 import { activate as viewers } from "./viewers";
@@ -26,6 +27,7 @@ const features: Array<[string, Activate]> = [
   ["project-tree", projectTree],
   ["search", search],
   ["vcs", vcs],
+  ["github", github],
   ["settings", settings],
   ["viewers", viewers],
 ];

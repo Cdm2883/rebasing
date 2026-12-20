@@ -245,7 +245,6 @@ export const intellijMacos: Record<string, string[]> = {
   "vcs.newBranch": ["Meta+Alt+N"],
   "refactor.inline": ["Meta+Alt+N"],
   "refactor.move": ["F6"],
-  "refactor.safeDelete": ["Meta+Delete"],
   "refactor.extractInterface": [],
   "refactor.extractTypeAlias": [],
   "refactor.pullMembersUp": [],
