@@ -20,6 +20,7 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  overscroll-behavior: none;
 }
 
 /* Appearance › Reduce motion, or the system's reduced-motion preference: animations jump to their
